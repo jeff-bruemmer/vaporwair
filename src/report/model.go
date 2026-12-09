@@ -1,0 +1,220 @@
+package report
+
+import (
+	"fmt"
+	"math"
+	"time"
+
+	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/weather"
+)
+
+// Model is one run's forecast resolved once: the hour in progress, the days and hours
+// each report shows, the outfit window, air quality, and alerts. Text and JSON read the
+// same values, so neither adapter chooses what a fact means.
+type Model struct {
+	Now     time.Time
+	Today   *Day
+	Days    []Day
+	Current Hour
+	Hours   []Hour
+	Next    []Hour
+
+	Outfit           ClothingRecommendation
+	OutfitLowF       float64
+	OutfitHighF      float64
+	OutfitHours      []Hour
+	OutfitPrecip     float64
+	OutfitPrecipType string
+
+	Air       []AirRow
+	AQI       *AQI
+	AirStatus string
+
+	Alerts            []weather.Alert
+	AlertsUnavailable bool
+}
+
+// Day is one daily period with the values both reports show. High is nil for a night
+// period, which has no daytime high. Missing NOAA values stay nil.
+type Day struct {
+	Point        weather.DataPoint
+	Night        bool
+	High         *float64
+	Low          float64
+	PrecipPct    float64
+	HumidityPct  float64
+	WindMph      float64
+	GustMph      *float64
+	WindDir      string
+	DewpointF    *float64
+	PressureInHg *float64
+	VisibilityMi *float64
+}
+
+// Hour is one hourly forecast with rounded temperatures and wind, and nil where NOAA
+// reported no dewpoint or gust.
+type Hour struct {
+	Point       weather.DataPoint
+	TempF       float64
+	FeelsLikeF  float64
+	DewpointF   *float64
+	PrecipPct   float64
+	HumidityPct float64
+	WindMph     float64
+	GustMph     *float64
+	WindDir     string
+}
+
+// AirRow is one pollutant forecast for one day. AQI is nil until AirNow publishes it.
+type AirRow struct {
+	Date      string
+	Pollutant string
+	AQI       *int
+	Category  string
+}
+
+// AQI is today's highest numeric air quality forecast.
+type AQI struct {
+	Value     int
+	Pollutant string
+	Category  string
+}
+
+// Build resolves a forecast into the model the text and JSON adapters both read. It
+// asks the renderer for the time once and for the formatting it applies.
+func Build(w weather.Forecast, a []air.Forecast, r *Renderer) Model {
+	now := r.Now()
+	win := NewWindow(w, now)
+	m := Model{Now: now}
+
+	m.Current = newHour(r, win.Current())
+	for _, h := range win.FromCurrent() {
+		m.Hours = append(m.Hours, newHour(r, h))
+	}
+	for _, h := range win.Upcoming(DefaultMaxHours) {
+		m.Next = append(m.Next, newHour(r, h))
+	}
+	for _, d := range Limit(w.Daily.Data, 7) {
+		m.Days = append(m.Days, newDay(r, d))
+	}
+	if len(m.Days) > 0 {
+		today := m.Days[0]
+		m.Today = &today
+	}
+
+	m.Outfit = clothingRecommendation(r, win, w, a)
+	m.OutfitLowF = r.Round(m.Outfit.Coldest)
+	m.OutfitHighF = r.Round(m.Outfit.Warmest)
+	outfitRaw := win.Until(m.Outfit.Until)
+	for _, h := range outfitRaw {
+		m.OutfitHours = append(m.OutfitHours, newHour(r, h))
+	}
+	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(r, w, outfitRaw)
+
+	for _, f := range a {
+		row := AirRow{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}
+		if f.AQI >= 0 {
+			aqi := f.AQI
+			row.AQI = &aqi
+		}
+		m.Air = append(m.Air, row)
+	}
+	if aqi, pollutant, category := GetHighestAQIForToday(a); aqi >= 0 {
+		m.AQI = &AQI{Value: aqi, Pollutant: pollutant, Category: category}
+	}
+	m.AirStatus = airQualityStatus(a)
+
+	m.Alerts = w.Alerts
+	m.AlertsUnavailable = w.AlertsUnavailable
+	return m
+}
+
+// WindString formats the hour's wind from the model's rounded speed, direction, and gust.
+func (h Hour) WindString(withFrom bool) string {
+	return windString(h.WindMph, h.WindDir, h.GustMph, withFrom)
+}
+
+// WindString formats the day's wind from the model's rounded speed, direction, and gust.
+func (d Day) WindString(withFrom bool) string {
+	return windString(d.WindMph, d.WindDir, d.GustMph, withFrom)
+}
+
+func windString(speed float64, dir string, gust *float64, withFrom bool) string {
+	if withFrom {
+		dir = "from " + dir
+	}
+	s := fmt.Sprintf("%.0f %s %s", speed, windSpeedUnit, dir)
+	if gust != nil {
+		s += fmt.Sprintf(" (gusts %.0f)", *gust)
+	}
+	return s
+}
+
+// HourlyHours is what the hourly report shows: the hour in progress and the next ones.
+func (m Model) HourlyHours() []Hour {
+	return m.Hours[:min(len(m.Hours), DefaultHourlyLimit)]
+}
+
+// airQualityStatus explains a missing AQI: a category without a number yet, or no data.
+func airQualityStatus(a []air.Forecast) string {
+	if len(a) == 0 {
+		return "unavailable"
+	}
+	today := a[0].DateForecast
+	for _, measurement := range a {
+		if measurement.DateForecast != today {
+			break
+		}
+		if measurement.Category.Name != "" {
+			return AQICategory(measurement.Category.Name) + " (numeric forecast pending)"
+		}
+	}
+	return "forecast not yet available"
+}
+
+func newHour(r *Renderer, p weather.DataPoint) Hour {
+	return Hour{
+		Point:       p,
+		TempF:       r.Round(p.Temperature),
+		FeelsLikeF:  r.Round(p.ApparentTemperature),
+		DewpointF:   reported(p.DewPoint, 0),
+		PrecipPct:   r.Round(r.ToPercent(p.PrecipProbability)),
+		HumidityPct: r.Round(r.ToPercent(p.Humidity)),
+		WindMph:     r.Round(p.WindSpeed),
+		GustMph:     reported(p.WindGust, 0),
+		WindDir:     DegreesToCardinal(p.WindBearing),
+	}
+}
+
+func newDay(r *Renderer, p weather.DataPoint) Day {
+	d := Day{
+		Point:        p,
+		Night:        !p.HasDaytimeHigh(),
+		Low:          r.Round(p.DayLow()),
+		PrecipPct:    r.Round(r.ToPercent(p.PrecipProbability)),
+		HumidityPct:  r.Round(r.ToPercent(p.Humidity)),
+		WindMph:      r.Round(p.WindSpeed),
+		GustMph:      reported(p.WindGust, 0),
+		WindDir:      DegreesToCardinal(p.WindBearing),
+		DewpointF:    reported(p.DewPoint, 0),
+		PressureInHg: reported(p.Pressure, 2),
+		VisibilityMi: reported(p.Visibility, 1),
+	}
+	if high, ok := p.DayHigh(); ok {
+		rounded := r.Round(high)
+		d.High = &rounded
+	}
+	return d
+}
+
+// reported returns v rounded to places decimals, or nil for 0, which NOAA's data
+// uses for "not reported".
+func reported(v float64, places int) *float64 {
+	if v == 0 {
+		return nil
+	}
+	p := math.Pow10(places)
+	r := math.Round(v*p) / p
+	return &r
+}

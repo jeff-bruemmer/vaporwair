@@ -3,31 +3,28 @@ package report
 import (
 	"fmt"
 	"time"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
 // WeatherAlertsReport displays a dedicated report for active weather alerts.
 // This shows all available NOAA alert fields including onset time and expiration.
-func WeatherAlertsReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
+func WeatherAlertsReport(r *Renderer, m Model) {
 	fmt.Fprintln(r.Out, r.Title("Weather Alerts"))
 
-	if w.AlertsUnavailable {
+	if m.AlertsUnavailable {
 		fmt.Fprintln(r.Out, alertsUnavailable)
 		return
 	}
-	if len(w.Alerts) == 0 {
+	if len(m.Alerts) == 0 {
 		fmt.Fprintln(r.Out, "No active weather alerts for this location.")
 		fmt.Fprintln(r.Out)
 		fmt.Fprintln(r.Out, "For the week ahead, run: vaporwair week")
 		return
 	}
 
-	fmt.Fprintf(r.Out, "Active alerts: %d\n", len(w.Alerts))
+	fmt.Fprintf(r.Out, "Active alerts: %d\n", len(m.Alerts))
 	fmt.Fprintln(r.Out)
 
-	for i, alert := range w.Alerts {
+	for i, alert := range m.Alerts {
 		if i > 0 {
 			fmt.Fprintln(r.Out)
 		}
@@ -45,7 +42,7 @@ func WeatherAlertsReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 		}
 
 		// Before onset, count down to the start; once in effect, to the end
-		now := r.Now()
+		now := m.Now
 		if onset := unixOrZero(alert.Time); onset.After(now) {
 			fmt.Fprintf(r.TW, "Starts In:\t%s\n", hoursMinutes(onset.Sub(now)))
 		} else if alert.Expires > 0 {

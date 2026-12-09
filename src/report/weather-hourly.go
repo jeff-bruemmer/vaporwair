@@ -2,21 +2,18 @@ package report
 
 import (
 	"fmt"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-func WeatherHourly(r *Renderer, w weather.Forecast, a []air.Forecast) {
+func WeatherHourly(r *Renderer, m Model) {
 	fmt.Fprintln(r.Out, r.Title("Hourly Summary"))
-	hoursTable(r, r.LimitData(NewWindow(w, r.Now()).FromCurrent(), DefaultHourlyLimit), true)
+	hoursTable(r, m.HourlyHours(), true)
 }
 
 // hoursTable prints one row per hour. Insights' Next Few Hours and the hourly report share it,
 // so both use the same columns in the same order; detail adds dewpoint and humidity.
 // Precip and Gust columns appear only when some hour has a value.
-func hoursTable(r *Renderer, hours []weather.DataPoint, detail bool) {
-	showPrecip, showGust := anyPrecip(hours), anyGust(hours)
+func hoursTable(r *Renderer, hours []Hour, detail bool) {
+	showPrecip, showGust := anyPrecip(hours), anyGustHours(hours)
 
 	// Units live in the second header row so cells hold bare numbers and the table fits 80 columns.
 	cols := []Column{{Name: "Time"}, {Name: "Temp", Unit: temperatureUnit}, {Name: "Feels", Unit: temperatureUnit}}
@@ -39,29 +36,33 @@ func hoursTable(r *Renderer, hours []weather.DataPoint, detail bool) {
 	rows := make([][]string, 0, len(hours))
 	prevConditions := ""
 	for _, h := range hours {
-		conditions := h.Summary
-		if h.Summary == prevConditions {
+		conditions := h.Point.Summary
+		if h.Point.Summary == prevConditions {
 			conditions = ""
 		}
-		prevConditions = h.Summary
+		prevConditions = h.Point.Summary
 
 		row := []string{
-			r.FormatTime(h.Time),
-			fmt.Sprintf("%.0f", r.Round(h.Temperature)),
-			fmt.Sprintf("%.0f", r.Round(h.ApparentTemperature)),
+			r.FormatTime(h.Point.Time),
+			fmt.Sprintf("%.0f", h.TempF),
+			fmt.Sprintf("%.0f", h.FeelsLikeF),
 		}
 		if detail {
-			row = append(row, fmt.Sprintf("%.0f", h.DewPoint))
+			dewpoint := 0.0
+			if h.DewpointF != nil {
+				dewpoint = *h.DewpointF
+			}
+			row = append(row, fmt.Sprintf("%.0f", dewpoint))
 		}
 		if showPrecip {
-			row = append(row, fmt.Sprintf("%.0f", r.ToPercent(h.PrecipProbability)))
+			row = append(row, fmt.Sprintf("%.0f", h.PrecipPct))
 		}
 		if detail {
-			row = append(row, fmt.Sprintf("%.0f", r.ToPercent(h.Humidity)))
+			row = append(row, fmt.Sprintf("%.0f", h.HumidityPct))
 		}
-		row = append(row, fmt.Sprintf("%.0f %s", h.WindSpeed, DegreesToCardinal(h.WindBearing)))
+		row = append(row, fmt.Sprintf("%.0f %s", h.WindMph, h.WindDir))
 		if showGust {
-			row = append(row, gustCell(h.WindGust))
+			row = append(row, gustCell(h.GustMph))
 		}
 		row = append(row, conditions)
 		rows = append(rows, row)
@@ -70,13 +71,31 @@ func hoursTable(r *Renderer, hours []weather.DataPoint, detail bool) {
 	NewLayout(cols, rows, r.Width).Write(r.Out)
 }
 
-// anyPrecip reports whether any data point has a chance of precipitation,
+// anyPrecip reports whether any hour has a chance of precipitation,
 // so an all-zero Precip column can be dropped.
-func anyPrecip(data []weather.DataPoint) bool {
-	for _, d := range data {
-		if d.PrecipProbability > 0 {
+func anyPrecip(hours []Hour) bool {
+	for _, h := range hours {
+		if h.Point.PrecipProbability > 0 {
 			return true
 		}
 	}
 	return false
+}
+
+// anyGustHours reports whether any hour has a gust, so an all-blank Gust column can be dropped.
+func anyGustHours(hours []Hour) bool {
+	for _, h := range hours {
+		if h.GustMph != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// gustCell formats a gust speed, or "-" for an hour or day without one.
+func gustCell(g *float64) string {
+	if g != nil {
+		return fmt.Sprintf("%.0f", *g)
+	}
+	return "-"
 }
