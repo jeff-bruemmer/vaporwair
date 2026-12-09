@@ -82,35 +82,35 @@ type AQI struct {
 }
 
 // Build resolves a forecast into the model the text and JSON adapters both read. It
-// asks the renderer for the time once and for the formatting it applies.
-func Build(w weather.Forecast, a []air.Forecast, r *Renderer) Model {
-	now := r.Now()
+// asks the formatter for the time once and for the formatting it applies.
+func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
+	now := fm.Now()
 	win := NewWindow(w, now)
 	m := Model{Now: now}
 
-	m.Current = newHour(r, win.Current())
+	m.Current = newHour(fm, win.Current())
 	for _, h := range win.FromCurrent() {
-		m.Hours = append(m.Hours, newHour(r, h))
+		m.Hours = append(m.Hours, newHour(fm, h))
 	}
 	for _, h := range win.Upcoming(DefaultMaxHours) {
-		m.Next = append(m.Next, newHour(r, h))
+		m.Next = append(m.Next, newHour(fm, h))
 	}
 	for _, d := range Limit(w.Daily.Data, 7) {
-		m.Days = append(m.Days, newDay(r, d))
+		m.Days = append(m.Days, newDay(fm, d))
 	}
 	if len(m.Days) > 0 {
 		today := m.Days[0]
 		m.Today = &today
 	}
 
-	m.Outfit = clothingRecommendation(r, win, w, a)
-	m.OutfitLowF = r.Round(m.Outfit.Coldest)
-	m.OutfitHighF = r.Round(m.Outfit.Warmest)
+	m.Outfit = clothingRecommendation(fm, win, w, a)
+	m.OutfitLowF = fm.Round(m.Outfit.Coldest)
+	m.OutfitHighF = fm.Round(m.Outfit.Warmest)
 	outfitRaw := win.Until(m.Outfit.Until)
 	for _, h := range outfitRaw {
-		m.OutfitHours = append(m.OutfitHours, newHour(r, h))
+		m.OutfitHours = append(m.OutfitHours, newHour(fm, h))
 	}
-	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(r, w, outfitRaw)
+	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(fm, w, outfitRaw)
 
 	for _, f := range a {
 		row := AirRow{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}
@@ -173,28 +173,28 @@ func airQualityStatus(a []air.Forecast) string {
 	return "forecast not yet available"
 }
 
-func newHour(r *Renderer, p weather.DataPoint) Hour {
+func newHour(f Formatter, p weather.DataPoint) Hour {
 	return Hour{
 		Point:       p,
-		TempF:       r.Round(p.Temperature),
-		FeelsLikeF:  r.Round(p.ApparentTemperature),
+		TempF:       f.Round(p.Temperature),
+		FeelsLikeF:  f.Round(p.ApparentTemperature),
 		DewpointF:   reported(p.DewPoint, 0),
-		PrecipPct:   r.Round(r.ToPercent(p.PrecipProbability)),
-		HumidityPct: r.Round(r.ToPercent(p.Humidity)),
-		WindMph:     r.Round(p.WindSpeed),
+		PrecipPct:   f.Round(f.ToPercent(p.PrecipProbability)),
+		HumidityPct: f.Round(f.ToPercent(p.Humidity)),
+		WindMph:     f.Round(p.WindSpeed),
 		GustMph:     reported(p.WindGust, 0),
 		WindDir:     DegreesToCardinal(p.WindBearing),
 	}
 }
 
-func newDay(r *Renderer, p weather.DataPoint) Day {
+func newDay(f Formatter, p weather.DataPoint) Day {
 	d := Day{
 		Point:        p,
 		Night:        !p.HasDaytimeHigh(),
-		Low:          r.Round(p.DayLow()),
-		PrecipPct:    r.Round(r.ToPercent(p.PrecipProbability)),
-		HumidityPct:  r.Round(r.ToPercent(p.Humidity)),
-		WindMph:      r.Round(p.WindSpeed),
+		Low:          f.Round(p.TemperatureMin),
+		PrecipPct:    f.Round(f.ToPercent(p.PrecipProbability)),
+		HumidityPct:  f.Round(f.ToPercent(p.Humidity)),
+		WindMph:      f.Round(p.WindSpeed),
 		GustMph:      reported(p.WindGust, 0),
 		WindDir:      DegreesToCardinal(p.WindBearing),
 		DewpointF:    reported(p.DewPoint, 0),
@@ -202,7 +202,7 @@ func newDay(r *Renderer, p weather.DataPoint) Day {
 		VisibilityMi: reported(p.Visibility, 1),
 	}
 	if high, ok := p.DayHigh(); ok {
-		rounded := r.Round(high)
+		rounded := f.Round(high)
 		d.High = &rounded
 	}
 	return d

@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-// windCellWidth reserves room for a wind cell with a three-letter direction, e.g. "18 NNW".
-const windCellWidth = len("18 NNW")
+// A wind cell is a two-digit speed, a space, and a three-letter direction.
+const windCellWidth = 2 + 1 + 3
 
 // Column is one table column: its header and the unit shown beneath it. MinWidth
 // reserves room when the cell contents alone would let the trailing column run wide.
@@ -52,16 +52,8 @@ func (l *Layout) Write(out io.Writer) {
 	}
 
 	tw := tabwriter.NewWriter(out, 0, tabwidth, padding, padchar, flags)
-	header := make([]string, len(l.cols))
-	units := make([]string, len(l.cols))
-	hasUnits := false
-	for i, c := range l.cols {
-		header[i], units[i] = c.Name, c.Unit
-		hasUnits = hasUnits || c.Unit != ""
-	}
-	l.writeRow(tw, header, false)
-	if hasUnits {
-		l.writeRow(tw, units, false)
+	for _, row := range l.headerRows() {
+		l.writeRow(tw, row, false)
 	}
 	for _, row := range l.rows {
 		l.writeRow(tw, row, true)
@@ -115,10 +107,8 @@ func (l *Layout) fixedWidth() int {
 	return width
 }
 
-// allRows is the header, the units row, and every data row, since each one sets a
-// column's width.
-func (l *Layout) allRows() [][]string {
-	rows := make([][]string, 0, len(l.rows)+2)
+// headerRows is the header and, when any column has a unit, the units row.
+func (l *Layout) headerRows() [][]string {
 	header := make([]string, len(l.cols))
 	units := make([]string, len(l.cols))
 	hasUnits := false
@@ -126,11 +116,17 @@ func (l *Layout) allRows() [][]string {
 		header[i], units[i] = c.Name, c.Unit
 		hasUnits = hasUnits || c.Unit != ""
 	}
-	rows = append(rows, header)
+	rows := [][]string{header}
 	if hasUnits {
 		rows = append(rows, units)
 	}
-	return append(rows, l.rows...)
+	return rows
+}
+
+// allRows is the header, the units row, and every data row, since each one sets a
+// column's width.
+func (l *Layout) allRows() [][]string {
+	return append(l.headerRows(), l.rows...)
 }
 
 // LabelWidth is the label column of a label/value list: the widest label with its

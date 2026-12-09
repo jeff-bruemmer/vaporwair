@@ -25,7 +25,7 @@ import (
 // byIP marks it as located by IP; defaultZip is the saved default in the returned config.
 func cacheAged(t *testing.T, age time.Duration, byIP bool, defaultZip string) storage.AppConfig {
 	t.Helper()
-	a := storage.AppConfig{ConfigDir: t.TempDir(), CacheDir: t.TempDir(), CacheTimeoutMinutes: 5}
+	a := storage.AppConfig{ConfigDir: t.TempDir(), CacheDir: t.TempDir()}
 	a.Config.DefaultZipCode = defaultZip
 	coords := geolocation.Coordinates{Latitude: "44.4759", Longitude: "-73.2121", City: "Burlington", Zip: "05401"}
 	if err := storage.SaveForecasts(a, coords, byIP, weather.Forecast{Timezone: "America/New_York"}, []air.Forecast{}, time.Now()); err != nil {

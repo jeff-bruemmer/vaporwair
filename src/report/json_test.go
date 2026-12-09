@@ -8,15 +8,14 @@ import (
 	"time"
 )
 
-// jsonRenderer is a renderer used only for its formatting and clock; data functions
-// do not write to it.
-func jsonRenderer() *Renderer { return testRenderer(nil, time.Now()) }
+// jsonFormatter supplies only the clock and formatting that data functions need.
+func jsonFormatter() Formatter { return testFormatter(time.Now()) }
 
 // -json is for scripts, so its values match what the text reports show.
 func TestJSONMatchesReports(t *testing.T) {
 	w, a := fixtureForecast()
 
-	hours := HourlyData(Build(w, a, jsonRenderer()))["hours"].([]HourJSON)
+	hours := HourlyData(Build(w, a, jsonFormatter()))["hours"].([]HourJSON)
 	if len(hours) != DefaultHourlyLimit {
 		t.Fatalf("hourly -json has %d hours, want %d", len(hours), DefaultHourlyLimit)
 	}
@@ -28,7 +27,7 @@ func TestJSONMatchesReports(t *testing.T) {
 		t.Errorf("first hour gust/dewpoint = %v/%v, want 30/-5", h.GustMph, h.DewpointF)
 	}
 
-	days := DaysData(Build(w, a, jsonRenderer()))["days"].([]DayJSON)
+	days := DaysData(Build(w, a, jsonFormatter()))["days"].([]DayJSON)
 	if len(days) != 7 || days[0].Name != "Today" || days[0].HighF == nil || *days[0].HighF != 12 || days[0].LowF != -5 {
 		t.Errorf("days[0] = %+v", days[0])
 	}
@@ -36,17 +35,17 @@ func TestJSONMatchesReports(t *testing.T) {
 		t.Error("pressure should be reported for today only")
 	}
 
-	alerts := AlertsData(Build(w, a, jsonRenderer()))["alerts"].([]AlertJSON)
+	alerts := AlertsData(Build(w, a, jsonFormatter()))["alerts"].([]AlertJSON)
 	if len(alerts) != 1 || alerts[0].Event != "Winter Storm Warning" || alerts[0].Onset == nil {
 		t.Errorf("alerts = %+v", alerts)
 	}
 
-	aqi := InsightsData(Build(w, a, jsonRenderer()))["aqi_today"].(*AQITodayJSON)
+	aqi := InsightsData(Build(w, a, jsonFormatter()))["aqi_today"].(*AQITodayJSON)
 	if aqi == nil || aqi.AQI != 155 || aqi.Pollutant != "PM2.5" {
 		t.Errorf("aqi_today = %+v, want the day's highest, 155 PM2.5", aqi)
 	}
 
-	outfit := ClothingData(Build(w, a, jsonRenderer()))["outfit"].(OutfitJSON)
+	outfit := ClothingData(Build(w, a, jsonFormatter()))["outfit"].(OutfitJSON)
 	hasAirTip := slices.ContainsFunc(outfit.Tips, func(tip string) bool { return strings.HasPrefix(tip, "Unhealthy air") })
 	if outfit.Outfit == "" || !hasAirTip {
 		t.Errorf("outfit = %+v, want the unhealthy air tip", outfit)
@@ -56,22 +55,22 @@ func TestJSONMatchesReports(t *testing.T) {
 // Missing values are null, never a misleading 0.
 func TestJSONNulls(t *testing.T) {
 	w := eveningForecast()
-	tonight := DaysData(Build(w, nil, jsonRenderer()))["days"].([]DayJSON)[0]
+	tonight := DaysData(Build(w, nil, jsonFormatter()))["days"].([]DayJSON)[0]
 	if !tonight.Night || tonight.HighF != nil {
 		t.Errorf("Tonight = %+v, want night with a null high", tonight)
 	}
 
 	_, a := fixtureForecast()
-	rows := AirData(Build(w, a, jsonRenderer()))["air"].([]AirJSON)
+	rows := AirData(Build(w, a, jsonFormatter()))["air"].([]AirJSON)
 	if rows[0].AQI == nil || *rows[0].AQI != 42 || rows[2].AQI != nil {
 		t.Errorf("air rows = %+v, want the pending AQI null", rows)
 	}
 
-	if got := InsightsData(Build(w, nil, jsonRenderer()))["aqi_today"].(*AQITodayJSON); got != nil {
+	if got := InsightsData(Build(w, nil, jsonFormatter()))["aqi_today"].(*AQITodayJSON); got != nil {
 		t.Errorf("aqi_today with no air data = %+v, want nil", got)
 	}
 
-	b, err := json.Marshal(SummaryData(Build(w, nil, jsonRenderer())))
+	b, err := json.Marshal(SummaryData(Build(w, nil, jsonFormatter())))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +82,7 @@ func TestJSONNulls(t *testing.T) {
 
 	// A failed alerts check is null, not [], which would read as none active.
 	w.AlertsUnavailable = true
-	for name, data := range map[string]map[string]any{"alerts": AlertsData(Build(w, nil, jsonRenderer())), "summary": SummaryData(Build(w, nil, jsonRenderer())), "insights": InsightsData(Build(w, nil, jsonRenderer()))} {
+	for name, data := range map[string]map[string]any{"alerts": AlertsData(Build(w, nil, jsonFormatter())), "summary": SummaryData(Build(w, nil, jsonFormatter())), "insights": InsightsData(Build(w, nil, jsonFormatter()))} {
 		if b, err := json.Marshal(data); err != nil || !strings.Contains(string(b), `"alerts":null`) {
 			t.Errorf("%s JSON with alerts unavailable should have \"alerts\":null (err %v):\n%s", name, err, b)
 		}
@@ -93,7 +92,7 @@ func TestJSONNulls(t *testing.T) {
 // The JSON adapters read the model's resolved values, not the raw forecast.
 func TestJSONReadsModel(t *testing.T) {
 	w, a := fixtureForecast()
-	m := Build(w, a, jsonRenderer())
+	m := Build(w, a, jsonFormatter())
 
 	hours := HourlyData(m)["hours"].([]HourJSON)
 	if len(hours) != len(m.HourlyHours()) {

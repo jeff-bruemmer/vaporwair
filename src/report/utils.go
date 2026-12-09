@@ -87,20 +87,6 @@ func GetHighestAQIForToday(a []air.Forecast) (aqi int, particle, category string
 	return aqi, particle, category
 }
 
-// FormatWindString formats wind speed and direction with optional gust information.
-// If withFrom is true, uses "from {direction}" format, otherwise uses "{direction}" format.
-func FormatWindString(speed, bearing, gust float64, unit string, withFrom bool) string {
-	dir := DegreesToCardinal(bearing)
-	if withFrom {
-		dir = "from " + dir
-	}
-	s := fmt.Sprintf("%.0f %s %s", speed, unit, dir)
-	if gust > 0 {
-		s += fmt.Sprintf(" (gusts %.0f)", gust)
-	}
-	return s
-}
-
 // DegreesToCardinal converts wind bearing in degrees to cardinal direction.
 func DegreesToCardinal(degrees float64) string {
 	directions := []string{"N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"}

@@ -42,8 +42,8 @@ type Note struct {
 }
 
 // getBaseOutfit returns clothing recommendations based on temperature.
-func getBaseOutfit(r *Renderer, temp float64) string {
-	tempInt := int(r.Round(temp)) // the shown value, so the marked row matches it
+func getBaseOutfit(f Formatter, temp float64) string {
+	tempInt := int(f.Round(temp)) // the shown value, so the marked row matches it
 	for _, level := range OutfitLevels {
 		if tempInt >= level.MinTemp && tempInt <= level.MaxTemp {
 			return level.Outfit
@@ -55,13 +55,13 @@ func getBaseOutfit(r *Renderer, temp float64) string {
 // GetClothingRecommendation analyzes weather and air quality (a may be nil) and returns
 // clothing suggestions. Temperature, precipitation, and wind all come from the same
 // window of hours (now until Until), so the advice is consistent.
-func GetClothingRecommendation(r *Renderer, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
-	return clothingRecommendation(r, NewWindow(f, r.Now()), f, a)
+func GetClothingRecommendation(fm Formatter, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
+	return clothingRecommendation(fm, NewWindow(f, fm.Now()), f, a)
 }
 
 // clothingRecommendation is GetClothingRecommendation over an existing window, so the
 // model builds the outfit once with the hours it already resolved.
-func clothingRecommendation(r *Renderer, win *Window, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
+func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
 	var rec ClothingRecommendation
 	addNote := func(priority int, format string, args ...any) {
 		rec.Notes = append(rec.Notes, Note{priority, fmt.Sprintf(format, args...)})
@@ -76,7 +76,7 @@ func clothingRecommendation(r *Renderer, win *Window, f weather.Forecast, a []ai
 	rec.Coldest, rec.Warmest, rec.ColdestAt = FeelsLikeRange(f, hours)
 	temp := rec.Coldest
 	hot := rec.Warmest
-	rec.Outfit = getBaseOutfit(r, temp)
+	rec.Outfit = getBaseOutfit(fm, temp)
 	rec.Accessories = []string{}
 
 	if temp < 40 {
@@ -99,7 +99,7 @@ func clothingRecommendation(r *Renderer, win *Window, f weather.Forecast, a []ai
 	}
 
 	// Precipitation: the likeliest hour in the window
-	precipProb, precipType := windowPrecip(r, f, hours)
+	precipProb, precipType := windowPrecip(fm, f, hours)
 	if precipProb >= 70 {
 		rec.Accessories = append(rec.Accessories, "Umbrella", "Waterproof jacket or raincoat")
 		if temp < 45 {
@@ -126,7 +126,7 @@ func clothingRecommendation(r *Renderer, win *Window, f weather.Forecast, a []ai
 	if rec.Warmest-rec.Coldest >= 15 {
 		coldest := fmt.Sprintf("%.0f%s", rec.Coldest, temperatureUnit)
 		if rec.ColdestAt > 0 {
-			coldest += " at " + r.FormatTime(rec.ColdestAt)
+			coldest += " at " + fm.FormatTime(rec.ColdestAt)
 		}
 		addNote(notePriorityLayers, "Dress in layers - feels like %s, up to %.0f%s", coldest, rec.Warmest, temperatureUnit)
 	}
@@ -151,7 +151,7 @@ func clothingRecommendation(r *Renderer, win *Window, f weather.Forecast, a []ai
 
 // windowPrecip returns the highest precipitation chance (as a percent) in hours and its
 // type, falling back to the first daily period when there are no hours.
-func windowPrecip(r *Renderer, f weather.Forecast, hours []weather.DataPoint) (float64, string) {
+func windowPrecip(fm Formatter, f weather.Forecast, hours []weather.DataPoint) (float64, string) {
 	if len(hours) == 0 && len(f.Daily.Data) > 0 {
 		hours = f.Daily.Data[:1]
 	}
@@ -164,7 +164,7 @@ func windowPrecip(r *Renderer, f weather.Forecast, hours []weather.DataPoint) (f
 	if kind == "" {
 		kind = "precipitation"
 	}
-	return r.ToPercent(prob), kind
+	return fm.ToPercent(prob), kind
 }
 
 // windowWind returns the strongest sustained wind or gust in hours,

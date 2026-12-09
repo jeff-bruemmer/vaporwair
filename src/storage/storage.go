@@ -37,10 +37,9 @@ type Config struct {
 
 // AppConfig holds runtime configuration for the application.
 type AppConfig struct {
-	Config              Config
-	ConfigDir           string
-	CacheDir            string
-	CacheTimeoutMinutes float64
+	Config    Config
+	ConfigDir string
+	CacheDir  string
 	// FirstRun is true when this run created the config file.
 	FirstRun bool
 }
@@ -149,7 +148,7 @@ func GetConfig(path string) (Config, error) {
 // InitializeAppConfig sets up and returns the complete application configuration.
 // It creates the config and cache directories and, on first run, the config file.
 func InitializeAppConfig() (AppConfig, error) {
-	appConfig := AppConfig{CacheTimeoutMinutes: CacheTimeoutMinutes}
+	appConfig := AppConfig{}
 
 	var err error
 	if appConfig.ConfigDir, err = ConfigDir(); err != nil {

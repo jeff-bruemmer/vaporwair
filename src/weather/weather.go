@@ -56,11 +56,6 @@ func (d DataPoint) DayHigh() (float64, bool) {
 	return d.TemperatureMax, true
 }
 
-// DayLow returns the period's low.
-func (d DataPoint) DayLow() float64 {
-	return d.TemperatureMin
-}
-
 type DataBlock struct {
 	Data []DataPoint `json:"data"`
 }

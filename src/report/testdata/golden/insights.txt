@@ -1,0 +1,33 @@
+== WEATHER ALERTS ==============================================================
+Alert:    ! WINTER STORM WARNING | until Thu 03:00 (in 20h)
+What:     Heavy snow.
+Details:  vaporwair alerts
+
+== TODAY =======================================================================
+Snow likely. Cloudy, with a high near 12.
+
+== CURRENT CONDITIONS ==========================================================
+Temperature:  10F (feels like -2F)
+High / Low:   12F / -5F
+Snow Chance:  60%
+Humidity:     80%
+Dewpoint:     -5F
+Wind:         18 mph from NW (gusts 30)
+Air Quality:  155 AQI (PM2.5) - Unhealthy !
+
+== WHAT TO WAIR ================================================================
+Outfit:   Extreme cold gear, heavy insulation, thermal base layers
+Bring:    Winter hat or beanie, gloves or mittens, scarf, +1 more
+Tip:      Limit outdoor exposure in extreme cold
+More:     vaporwair clothing
+
+== NEXT FEW HOURS ==============================================================
+Time   Temp  Feels  Precip  Wind   Gust  Conditions
+       F     F      %       mph    mph   
+08:00  9     -3     60      18 NW  30    Chance Light Snow
+09:00  8     -4     60      18 NW  30    
+10:00  7     -5     60      18 NW  30    
+11:00  6     -6     60      18 NW  30    
+12:00  5     -7     60      18 NW  30    
+13:00  4     -8     60      18 NW  30    
+

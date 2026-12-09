@@ -18,7 +18,7 @@ func TestModelResolvesFactsOnce(t *testing.T) {
 	w.Hourly.Data[0].ApparentTemperature = -2.4
 
 	r := testRenderer(nil, now)
-	m := Build(w, a, r)
+	m := Build(w, a, r.Formatter)
 	if got := m.Current.Point.Time; got != float64(now.Unix()) {
 		t.Errorf("current hour starts at %.0f, want %.0f", got, float64(now.Unix()))
 	}
@@ -58,7 +58,7 @@ func TestModelResolvesFactsOnce(t *testing.T) {
 // A night period has no daytime high in the model or in the JSON adapter.
 func TestModelNightDayMatchesJSON(t *testing.T) {
 	now := at(19, 11)
-	m := Build(eveningForecast(), nil, testRenderer(nil, now))
+	m := Build(eveningForecast(), nil, testRenderer(nil, now).Formatter)
 
 	if m.Today == nil || !m.Today.Night || m.Today.High != nil || m.Today.Low != 37 {
 		t.Fatalf("today = %+v, want a night with a 37 low and no high", m.Today)
@@ -79,7 +79,7 @@ func TestModelNightDayMatchesJSON(t *testing.T) {
 // The outfit and its JSON hours cover the same window.
 func TestModelOutfitWindowMatchesJSON(t *testing.T) {
 	now := at(19, 11)
-	m := Build(eveningForecast(), nil, testRenderer(nil, now))
+	m := Build(eveningForecast(), nil, testRenderer(nil, now).Formatter)
 
 	outfit := ClothingData(m)["outfit"].(OutfitJSON)
 	if outfit.Until != m.Outfit.Until.Format(time.RFC3339) {
@@ -109,7 +109,7 @@ func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 	w.Hourly.Data[0].Temperature = 10.6
 	w.Hourly.Data[0].ApparentTemperature = -2.4
 
-	m := Build(w, a, testRenderer(nil, now))
+	m := Build(w, a, testRenderer(nil, now).Formatter)
 	hour := HourlyData(m)["hours"].([]HourJSON)[0]
 	if hour.TempF != 11 || hour.FeelsLikeF != -2 {
 		t.Errorf("JSON temperatures = %.0f/%.0f, want 11/-2", hour.TempF, hour.FeelsLikeF)
@@ -118,7 +118,7 @@ func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 		t.Errorf("JSON missing values = %v/%v, want null", hour.DewpointF, hour.GustMph)
 	}
 
-	out := captureAt(t, now, func(r *Renderer) { WeatherHourly(r, Build(w, a, r)) })
+	out := captureAt(t, now, func(r *Renderer) { WeatherHourly(r, Build(w, a, r.Formatter)) })
 	var row string
 	for _, line := range strings.Split(out, "\n") {
 		if strings.HasPrefix(line, now.Format("15:04")) {

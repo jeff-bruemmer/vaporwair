@@ -1,0 +1,42 @@
+== WHAT TO WAIR TODAY ==========================================================
+
+Current:      10F (feels like -2F)
+Until 19:00:  up to 10F, feels as cold as -13F at 18:00
+
+  Feels like  Outfit
+  85F+        Light, breathable clothing (shorts, t-shirt, tank top)
+  75-84F      Summer wear (shorts or light pants, short sleeves)
+  65-74F      Light layers (jeans, long sleeves or light sweater)
+  55-64F      Moderate layers (pants, sweater or light jacket)
+  45-54F      Warm layers (jacket, long sleeves, jeans)
+  35-44F      Heavy jacket or coat with layers underneath
+  25-34F      Winter coat, insulated layers, thermal wear
+  15-24F      Heavy winter coat, multiple layers, thermal underwear
+> <15F        Extreme cold gear, heavy insulation, thermal base layers
+
+Bring:
+  - Winter hat or beanie
+  - Gloves or mittens
+  - Scarf
+  - Face covering or balaclava
+Tips:
+  - Limit outdoor exposure in extreme cold
+  - Unhealthy air (PM2.5) - limit prolonged outdoor exertion; consider a mask
+  - Very windy, up to 30 mph - secure loose items
+  - Dress in layers - feels like -13F at 18:00, up to 10F
+
+== PRECIPITATION ===============================================================
+Until 19:00:  60% chance of snow
+Peak times:
+  07:00     60% snow
+  08:00     60% snow
+  09:00     60% snow
+  10:00     60% snow
+  11:00     60% snow
+  12:00     60% snow
+  13:00     60% snow
+  14:00     60% snow
+  15:00     60% snow
+  16:00     60% snow
+  17:00     60% snow
+  18:00     60% snow

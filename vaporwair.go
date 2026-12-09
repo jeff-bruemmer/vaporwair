@@ -419,7 +419,7 @@ func loadCachedForecasts(p cache.Cache, req cache.Request, now time.Time, allowS
 // marks an expired cache.
 func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast) {
 	wf, af = report.DropPast(wf, af, t)
-	m := report.Build(wf, af, r)
+	m := report.Build(wf, af, r.Formatter)
 	if jsonOutput {
 		printJSON(r, t, c, cachedAt, stale, byIP, m)
 	} else {

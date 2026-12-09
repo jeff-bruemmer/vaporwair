@@ -879,15 +879,15 @@ func TestDayHighAndLow(t *testing.T) {
 	if high, ok := day.DayHigh(); !ok || high != 80 {
 		t.Errorf("DayHigh for a day period = %v, %v, want 80, true", high, ok)
 	}
-	if low := day.DayLow(); low != 55 {
-		t.Errorf("DayLow = %v, want 55", low)
+	if day.TemperatureMin != 55 {
+		t.Errorf("TemperatureMin = %v, want 55", day.TemperatureMin)
 	}
 
 	night := DataPoint{PeriodName: "Tonight", TemperatureMax: 61, TemperatureMin: 50}
 	if high, ok := night.DayHigh(); ok || high != 0 {
 		t.Errorf("DayHigh for a night period = %v, %v, want 0, false", high, ok)
 	}
-	if low := night.DayLow(); low != 50 {
-		t.Errorf("DayLow for a night period = %v, want 50", low)
+	if night.TemperatureMin != 50 {
+		t.Errorf("TemperatureMin for a night period = %v, want 50", night.TemperatureMin)
 	}
 }
