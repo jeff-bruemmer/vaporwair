@@ -851,3 +851,43 @@ func BenchmarkPrecipTypeLongString(b *testing.B) {
 		_ = extractPrecipType(forecast)
 	}
 }
+
+// A night period has no daytime high: the flag or the period-name fallback decides it.
+func TestHasDaytimeHigh(t *testing.T) {
+	tests := []struct {
+		name string
+		day  DataPoint
+		want bool
+	}{
+		{"day period", DataPoint{PeriodName: "Monday", TemperatureMax: 80}, true},
+		{"night flag", DataPoint{PeriodName: "Christmas Eve", Night: true}, false},
+		{"tonight without flag", DataPoint{PeriodName: "Tonight"}, false},
+		{"overnight without flag", DataPoint{PeriodName: "Overnight"}, false},
+		{"named night without flag", DataPoint{PeriodName: "Monday Night"}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := tt.day.HasDaytimeHigh(); got != tt.want {
+				t.Errorf("HasDaytimeHigh(%q, Night=%v) = %v, want %v", tt.day.PeriodName, tt.day.Night, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDayHighAndLow(t *testing.T) {
+	day := DataPoint{PeriodName: "Monday", TemperatureMax: 80, TemperatureMin: 55}
+	if high, ok := day.DayHigh(); !ok || high != 80 {
+		t.Errorf("DayHigh for a day period = %v, %v, want 80, true", high, ok)
+	}
+	if low := day.DayLow(); low != 55 {
+		t.Errorf("DayLow = %v, want 55", low)
+	}
+
+	night := DataPoint{PeriodName: "Tonight", TemperatureMax: 61, TemperatureMin: 50}
+	if high, ok := night.DayHigh(); ok || high != 0 {
+		t.Errorf("DayHigh for a night period = %v, %v, want 0, false", high, ok)
+	}
+	if low := night.DayLow(); low != 50 {
+		t.Errorf("DayLow for a night period = %v, want 50", low)
+	}
+}

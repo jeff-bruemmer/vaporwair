@@ -40,6 +40,27 @@ type DataPoint struct {
 	Night bool `json:"night,omitempty"`
 }
 
+// HasDaytimeHigh reports whether a daily period has a daytime high. A night period does
+// not: NOAA's temperature for it is the overnight low. Forecasts cached before Night was
+// recorded fall back to the period name ("Tonight", "Overnight", "Monday Night").
+func (d DataPoint) HasDaytimeHigh() bool {
+	name := d.PeriodName
+	return !d.Night && name != "Tonight" && name != "Overnight" && !strings.HasSuffix(name, " Night")
+}
+
+// DayHigh returns the daytime high and true, or 0 and false for a night period.
+func (d DataPoint) DayHigh() (float64, bool) {
+	if !d.HasDaytimeHigh() {
+		return 0, false
+	}
+	return d.TemperatureMax, true
+}
+
+// DayLow returns the period's low.
+func (d DataPoint) DayLow() float64 {
+	return d.TemperatureMin
+}
+
 type DataBlock struct {
 	Data []DataPoint `json:"data"`
 }

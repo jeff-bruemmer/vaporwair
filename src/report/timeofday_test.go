@@ -226,25 +226,6 @@ func TestBringListReadsAsPhrase(t *testing.T) {
 	}
 }
 
-// NOAA's isDaytime decides; period names are the fallback for older caches.
-func TestIsNightPeriod(t *testing.T) {
-	tests := []struct {
-		day  weather.DataPoint
-		want bool
-	}{
-		{weather.DataPoint{PeriodName: "Christmas Eve", Night: true}, true},
-		{weather.DataPoint{PeriodName: "Tonight"}, true},
-		{weather.DataPoint{PeriodName: "Overnight"}, true},
-		{weather.DataPoint{PeriodName: "Monday Night"}, true},
-		{weather.DataPoint{PeriodName: "This Afternoon"}, false},
-	}
-	for _, tt := range tests {
-		if got := IsNightPeriod(tt.day); got != tt.want {
-			t.Errorf("IsNightPeriod(%q, Night=%v) = %v, want %v", tt.day.PeriodName, tt.day.Night, got, tt.want)
-		}
-	}
-}
-
 // Rain later in the clothing window shows in the Precipitation section, not just in Bring.
 func TestClothingPrecipMatchesWindow(t *testing.T) {
 	w := eveningForecast()
