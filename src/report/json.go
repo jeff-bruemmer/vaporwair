@@ -185,8 +185,8 @@ func dayJSON(r *Renderer, d weather.DataPoint) DayJSON {
 	day := DayJSON{
 		Name:         d.PeriodName,
 		Start:        unixRFC3339(d.Time),
-		Night:        IsNightPeriod(d),
-		LowF:         r.Round(d.TemperatureMin),
+		Night:        !d.HasDaytimeHigh(),
+		LowF:         r.Round(d.DayLow()),
 		PrecipPct:    r.Round(r.ToPercent(d.PrecipProbability)),
 		PrecipType:   d.PrecipType,
 		WindMph:      r.Round(d.WindSpeed),
@@ -197,9 +197,9 @@ func dayJSON(r *Renderer, d weather.DataPoint) DayJSON {
 		PressureInHg: reported(d.Pressure, 2),
 		VisibilityMi: reported(d.Visibility, 1),
 	}
-	if !day.Night {
-		high := r.Round(d.TemperatureMax)
-		day.HighF = &high
+	if high, ok := d.DayHigh(); ok {
+		rounded := r.Round(high)
+		day.HighF = &rounded
 	}
 	return day
 }

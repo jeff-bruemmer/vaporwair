@@ -64,18 +64,19 @@ func GetTerminalWidth() int {
 // temperature), so it prints tonight's low and tomorrow's high instead.
 func printHighLow(r *Renderer, f weather.Forecast) {
 	first := f.Daily.Data[0]
-	if !IsNightPeriod(first) {
-		fmt.Fprintf(r.TW, "High / Low:\t%.0f%s / %.0f%s\n", r.Round(first.TemperatureMax), temperatureUnit, r.Round(first.TemperatureMin), temperatureUnit)
+	if high, ok := first.DayHigh(); ok {
+		fmt.Fprintf(r.TW, "High / Low:\t%.0f%s / %.0f%s\n", r.Round(high), temperatureUnit, r.Round(first.DayLow()), temperatureUnit)
 		return
 	}
-	fmt.Fprintf(r.TW, "Low %s:\t%.0f%s\n", first.PeriodName, r.Round(first.TemperatureMin), temperatureUnit)
+	fmt.Fprintf(r.TW, "Low %s:\t%.0f%s\n", first.PeriodName, r.Round(first.DayLow()), temperatureUnit)
 	if len(f.Daily.Data) > 1 {
 		next := f.Daily.Data[1]
 		label := next.PeriodName
 		if label == "" {
 			label = "Tomorrow"
 		}
-		fmt.Fprintf(r.TW, "High %s:\t%.0f%s\n", label, r.Round(next.TemperatureMax), temperatureUnit)
+		high, _ := next.DayHigh()
+		fmt.Fprintf(r.TW, "High %s:\t%.0f%s\n", label, r.Round(high), temperatureUnit)
 	}
 }
 

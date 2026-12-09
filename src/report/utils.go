@@ -209,14 +209,6 @@ func FeelsLikeRange(w weather.Forecast, hours []weather.DataPoint) (coldest, war
 	return coldest, warmest, coldestAt
 }
 
-// IsNightPeriod reports whether a daily period is overnight. After about 6pm NOAA's first
-// period is one, and it has no daytime high. Forecasts cached before Night was recorded
-// fall back to the period name ("Tonight", "Overnight", "Monday Night").
-func IsNightPeriod(day weather.DataPoint) bool {
-	name := day.PeriodName
-	return day.Night || name == "Tonight" || name == "Overnight" || strings.HasSuffix(name, " Night")
-}
-
 // FormatAlertWindow describes when an alert applies relative to now:
 // "until Wed 05:00 (in 9h)" once it is in effect, or "Wed 00:00-05:00 (starts in 4h)"
 // before its onset. A zero onset or expiry is left out.

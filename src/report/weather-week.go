@@ -33,12 +33,12 @@ func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
 		}
 		// A night period has no daytime high; NOAA's value is just the warmest hour left.
 		high := "-"
-		if !IsNightPeriod(day) {
-			high = fmt.Sprintf("%.0f", day.TemperatureMax)
+		if h, ok := day.DayHigh(); ok {
+			high = fmt.Sprintf("%.0f", h)
 		}
 		row := []string{
 			dayLabel,
-			fmt.Sprintf("%.0f", day.TemperatureMin),
+			fmt.Sprintf("%.0f", day.DayLow()),
 			high,
 			fmt.Sprintf("%.0f", r.ToPercent(day.PrecipProbability)),
 			fmt.Sprintf("%.0f %s", day.WindSpeed, DegreesToCardinal(day.WindBearing)),

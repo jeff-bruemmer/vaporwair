@@ -57,10 +57,10 @@ func dailyFields(r *Renderer, day weather.DataPoint) []LabeledText {
 
 	// Temperature information (0F and below are real readings, so no "> 0" guards).
 	// A night period has no daytime high; NOAA's value is just the warmest hour left.
-	if !IsNightPeriod(day) {
-		add("High", "%.0f%s", day.TemperatureMax, temperatureUnit)
+	if high, ok := day.DayHigh(); ok {
+		add("High", "%.0f%s", high, temperatureUnit)
 	}
-	add("Low", "%.0f%s", day.TemperatureMin, temperatureUnit)
+	add("Low", "%.0f%s", day.DayLow(), temperatureUnit)
 	if day.TemperatureTrend != "" {
 		add("Temperature Trend", "%s", day.TemperatureTrend)
 	}
