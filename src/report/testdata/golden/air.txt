@@ -1,0 +1,7 @@
+== AIR QUALITY FORECAST ========================================================
+Day         Pollutant  AQI      Category
+Wed Dec 9   O3         42       Good
+            PM2.5      155      Unhealthy !
+Thu Dec 10  PM2.5      pending  Moderate
+
+Note: 'pending' AQI values are published later in the day.

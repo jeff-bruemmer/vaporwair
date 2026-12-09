@@ -15,14 +15,6 @@ func at(hh, mm int) time.Time {
 	return time.Date(2026, time.October, 6, hh, mm, 0, 0, time.Local)
 }
 
-// withClock pins the report clock to t for the rest of the test.
-func withClock(t *testing.T, now time.Time) {
-	t.Helper()
-	old := clock
-	clock = func() time.Time { return now }
-	t.Cleanup(func() { clock = old })
-}
-
 // noteTexts returns a recommendation's notes as text, in order.
 func noteTexts(rec ClothingRecommendation) []string {
 	texts := make([]string, len(rec.Notes))
@@ -55,27 +47,9 @@ func eveningForecast() weather.Forecast {
 	return w
 }
 
-func TestClothingWindowEnd(t *testing.T) {
-	tests := []struct {
-		now  time.Time
-		want time.Time
-	}{
-		{at(7, 0), at(19, 0)},                   // capped at ClothingHours
-		{at(14, 0), at(0, 0).AddDate(0, 0, 1)},  // ends at midnight
-		{at(19, 11), at(0, 0).AddDate(0, 0, 1)}, // evening: not tomorrow's pre-dawn
-		{at(23, 0), at(2, 0).AddDate(0, 0, 1)},  // late night: at least ClothingMinHours
-	}
-	for _, tt := range tests {
-		if got := clothingWindowEnd(tt.now); !got.Equal(tt.want) {
-			t.Errorf("clothingWindowEnd(%s) = %s, want %s", tt.now.Format("15:04"), got.Format("Mon 15:04"), tt.want.Format("Mon 15:04"))
-		}
-	}
-}
-
 // At 19:11 the outfit is for the evening, not for 06:00 tomorrow.
 func TestEveningClothingIgnoresPreDawnLow(t *testing.T) {
-	withClock(t, at(19, 11))
-	rec := GetClothingRecommendation(eveningForecast(), nil)
+	rec := GetClothingRecommendation(testRenderer(nil, at(19, 11)).Formatter, eveningForecast(), nil)
 	if rec.Coldest != 42 {
 		t.Errorf("coldest feels-like before midnight = %.0f, want 42", rec.Coldest)
 	}
@@ -91,14 +65,13 @@ func TestEveningClothingIgnoresPreDawnLow(t *testing.T) {
 
 // The layering tip says when the coldest point is.
 func TestLayeringTipNamesColdestHour(t *testing.T) {
-	withClock(t, at(7, 0))
 	w := eveningForecast()
 	base := at(7, 0)
 	for i := range w.Hourly.Data {
 		w.Hourly.Data[i].Time = float64(base.Add(time.Duration(i) * time.Hour).Unix())
 	}
 	w.Daily.Data[0].PeriodName = "Today"
-	rec := GetClothingRecommendation(w, nil)
+	rec := GetClothingRecommendation(testRenderer(nil, at(7, 0)).Formatter, w, nil)
 	want := "feels like 30F at 18:00"
 	if notes := noteTexts(rec); !strings.Contains(strings.Join(notes, "|"), want) {
 		t.Errorf("notes %q missing %q", notes, want)
@@ -107,7 +80,6 @@ func TestLayeringTipNamesColdestHour(t *testing.T) {
 
 // Health warnings outrank comfort tips, since Insights shows only the first note.
 func TestAirQualityNoteComesFirst(t *testing.T) {
-	withClock(t, at(7, 0))
 	w := eveningForecast()
 	base := at(7, 0)
 	for i := range w.Hourly.Data {
@@ -115,7 +87,7 @@ func TestAirQualityNoteComesFirst(t *testing.T) {
 		w.Hourly.Data[i].WindGust = 30
 	}
 	a := []air.Forecast{{DateForecast: "2026-10-06", ParameterName: "PM2.5", AQI: 155, Category: air.Category{Name: "Unhealthy"}}}
-	rec := GetClothingRecommendation(w, a)
+	rec := GetClothingRecommendation(testRenderer(nil, at(7, 0)).Formatter, w, a)
 	if len(rec.Notes) < 3 || !strings.HasPrefix(rec.Notes[0].Text, "Unhealthy air (PM2.5)") {
 		t.Errorf("first note should be the air quality warning, got %q", noteTexts(rec))
 	}
@@ -129,7 +101,7 @@ func TestAirQualityNoteComesFirst(t *testing.T) {
 // Feels-like already includes wind chill and heat index; tips must not count them again.
 func TestNoDoubleCountedFeelsLikeTips(t *testing.T) {
 	w, a := fixtureForecast()
-	rec := GetClothingRecommendation(w, a)
+	rec := GetClothingRecommendation(testRenderer(nil, at(7, 0)).Formatter, w, a)
 	for _, n := range noteTexts(rec) {
 		lower := strings.ToLower(n)
 		if strings.Contains(lower, "wind chill") || strings.Contains(lower, "feels warmer") {
@@ -140,8 +112,7 @@ func TestNoDoubleCountedFeelsLikeTips(t *testing.T) {
 
 // After dark, Insights shows tonight's low and tomorrow's high, not a "high" for tonight.
 func TestInsightsHighLowAtNight(t *testing.T) {
-	withClock(t, at(19, 11))
-	out := capture(t, func() { InsightsReport(eveningForecast(), nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, Build(eveningForecast(), nil, r.Formatter)) })
 	for _, want := range []string{"Low Tonight:", "37F", "High Wednesday:", "61F"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("insights missing %q:\n%s", want, out)
@@ -153,10 +124,9 @@ func TestInsightsHighLowAtNight(t *testing.T) {
 }
 
 func TestInsightsHighLowByDay(t *testing.T) {
-	withClock(t, at(14, 0))
 	w := eveningForecast()
 	w.Daily.Data[0].PeriodName = "This Afternoon"
-	out := capture(t, func() { InsightsReport(w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { InsightsReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(out, "High / Low:") {
 		t.Errorf("daytime insights missing High / Low:\n%s", out)
 	}
@@ -164,13 +134,12 @@ func TestInsightsHighLowByDay(t *testing.T) {
 
 // A night period has no daytime high, so week and daily don't show one for it.
 func TestNoHighForNightPeriod(t *testing.T) {
-	withClock(t, at(19, 11))
 	w := eveningForecast()
-	week := capture(t, func() { WeatherWeek(w, nil) })
+	week := captureAt(t, at(19, 11), func(r *Renderer) { WeatherWeek(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(week, "Tonight    37   -") {
 		t.Errorf("week shows a high for Tonight:\n%s", week)
 	}
-	daily := capture(t, func() { WeatherDaily(w, nil) })
+	daily := captureAt(t, at(19, 11), func(r *Renderer) { WeatherDaily(r, Build(w, nil, r.Formatter)) })
 	tonight, _, _ := strings.Cut(daily, "Wednesday")
 	if strings.Contains(tonight, "High:") || !strings.Contains(daily, "High:") {
 		t.Errorf("daily should show High for Wednesday only:\n%s", daily)
@@ -179,8 +148,7 @@ func TestNoHighForNightPeriod(t *testing.T) {
 
 // The clothing range labels the warmest actual and coldest feels-like temperatures separately.
 func TestClothingRangeLabels(t *testing.T) {
-	withClock(t, at(19, 11))
-	out := capture(t, func() { ClothingReport(eveningForecast(), nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, Build(eveningForecast(), nil, r.Formatter)) })
 	if !strings.Contains(out, "Until 00:00:  up to 54F, feels as cold as 42F at 23:00") {
 		t.Errorf("unexpected clothing range:\n%s", out)
 	}
@@ -188,15 +156,14 @@ func TestClothingRangeLabels(t *testing.T) {
 
 // A wind chill of 44.6F shows as 45F, so the outfit and the marked row are 45-54F's.
 func TestOutfitMatchesShownTemperature(t *testing.T) {
-	withClock(t, at(19, 11))
 	w := eveningForecast()
 	for i := range w.Hourly.Data {
 		w.Hourly.Data[i].ApparentTemperature = max(w.Hourly.Data[i].ApparentTemperature, 44.6)
 	}
-	if got := GetClothingRecommendation(w, nil).Outfit; got != OutfitDescWarmLayers {
+	if got := GetClothingRecommendation(testRenderer(nil, at(19, 11)).Formatter, w, nil).Outfit; got != OutfitDescWarmLayers {
 		t.Errorf("outfit = %q, want %q", got, OutfitDescWarmLayers)
 	}
-	out := capture(t, func() { ClothingReport(w, nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(out, "feels as cold as 45F") || !strings.Contains(out, "> 45-54F") {
 		t.Errorf("shown temperature and marked row disagree:\n%s", out)
 	}
@@ -223,7 +190,6 @@ func TestFormatAlertWindow(t *testing.T) {
 
 // An alert that hasn't begun counts down to its start, not its end.
 func TestAlertsReportBeforeOnset(t *testing.T) {
-	withClock(t, at(19, 11))
 	w := eveningForecast()
 	w.Alerts = []weather.Alert{{
 		Title:       "Frost Advisory",
@@ -231,11 +197,11 @@ func TestAlertsReportBeforeOnset(t *testing.T) {
 		Time:        float64(at(0, 0).AddDate(0, 0, 1).Unix()),
 		Expires:     float64(at(5, 0).AddDate(0, 0, 1).Unix()),
 	}}
-	out := capture(t, func() { WeatherAlertsReport(w, nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { WeatherAlertsReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(out, "Starts In:") || strings.Contains(out, "Time Remaining:") {
 		t.Errorf("alert before onset should show Starts In, not Time Remaining:\n%s", out)
 	}
-	insights := capture(t, func() { InsightsReport(w, nil) })
+	insights := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(insights, "starts in 4h") {
 		t.Errorf("insights alert headline should say when it starts:\n%s", insights)
 	}
@@ -243,11 +209,10 @@ func TestAlertsReportBeforeOnset(t *testing.T) {
 
 // A failed alerts request must not read as "no alerts" in any report that shows alerts.
 func TestReportsWhenAlertsUnavailable(t *testing.T) {
-	withClock(t, at(19, 11))
 	w := eveningForecast()
 	w.Alerts, w.AlertsUnavailable = nil, true
-	for name, run := range map[string]func(weather.Forecast, []air.Forecast){"alerts": WeatherAlertsReport, "insights": InsightsReport, "summary": Summary} {
-		out := capture(t, func() { run(w, nil) })
+	for name, run := range map[string]func(*Renderer, Model){"alerts": WeatherAlertsReport, "insights": InsightsReport, "summary": Summary} {
+		out := captureAt(t, at(19, 11), func(r *Renderer) { run(r, Build(w, nil, r.Formatter)) })
 		if !strings.Contains(strings.ToLower(out), "could not check") || strings.Contains(out, "No active") {
 			t.Errorf("%s report should say the alerts check failed, not that there are none:\n%s", name, out)
 		}
@@ -261,28 +226,8 @@ func TestBringListReadsAsPhrase(t *testing.T) {
 	}
 }
 
-// NOAA's isDaytime decides; period names are the fallback for older caches.
-func TestIsNightPeriod(t *testing.T) {
-	tests := []struct {
-		day  weather.DataPoint
-		want bool
-	}{
-		{weather.DataPoint{PeriodName: "Christmas Eve", Night: true}, true},
-		{weather.DataPoint{PeriodName: "Tonight"}, true},
-		{weather.DataPoint{PeriodName: "Overnight"}, true},
-		{weather.DataPoint{PeriodName: "Monday Night"}, true},
-		{weather.DataPoint{PeriodName: "This Afternoon"}, false},
-	}
-	for _, tt := range tests {
-		if got := IsNightPeriod(tt.day); got != tt.want {
-			t.Errorf("IsNightPeriod(%q, Night=%v) = %v, want %v", tt.day.PeriodName, tt.day.Night, got, tt.want)
-		}
-	}
-}
-
 // Rain later in the clothing window shows in the Precipitation section, not just in Bring.
 func TestClothingPrecipMatchesWindow(t *testing.T) {
-	withClock(t, at(14, 0))
 	w := eveningForecast()
 	base := at(14, 0)
 	for i := range w.Hourly.Data {
@@ -293,7 +238,7 @@ func TestClothingPrecipMatchesWindow(t *testing.T) {
 	}
 	w.Daily.Data[0].PeriodName = "This Afternoon"
 	w.Daily.Data[0].PrecipProbability = 0
-	out := capture(t, func() { ClothingReport(w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(out, "Umbrella") || !strings.Contains(out, "80% chance of rain") || strings.Contains(out, "No precipitation expected") {
 		t.Errorf("umbrella advice without the rain that explains it:\n%s", out)
 	}
@@ -301,7 +246,6 @@ func TestClothingPrecipMatchesWindow(t *testing.T) {
 
 // A precipitation chance shows once, in its own section, whatever NOAA calls the type.
 func TestClothingPrecipTipNotRepeated(t *testing.T) {
-	withClock(t, at(14, 0))
 	w := eveningForecast()
 	base := at(14, 0)
 	for i := range w.Hourly.Data {
@@ -309,7 +253,7 @@ func TestClothingPrecipTipNotRepeated(t *testing.T) {
 		w.Hourly.Data[i].PrecipProbability, w.Hourly.Data[i].PrecipType = 0.75, "mix"
 	}
 	w.Daily.Data[0].PeriodName = "This Afternoon"
-	out := capture(t, func() { ClothingReport(w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, Build(w, nil, r.Formatter)) })
 	if n := strings.Count(out, "75% chance of mix"); n != 1 {
 		t.Errorf("precipitation chance appears %d times, want once:\n%s", n, out)
 	}

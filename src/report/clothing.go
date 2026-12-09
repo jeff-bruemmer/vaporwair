@@ -24,12 +24,6 @@ type ClothingRecommendation struct {
 	Until     time.Time
 }
 
-// ClothingHours caps how far ahead clothing recommendations look.
-const ClothingHours = 12
-
-// ClothingMinHours is the shortest window, so a late-night check still covers a few hours.
-const ClothingMinHours = 3
-
 // Note priorities: lower is more important. ClothingSummary shows only the first note,
 // so health and safety advice must sort ahead of comfort tips.
 const (
@@ -48,8 +42,8 @@ type Note struct {
 }
 
 // getBaseOutfit returns clothing recommendations based on temperature.
-func getBaseOutfit(temp float64) string {
-	tempInt := int(Round(temp)) // the shown value, so the marked row matches it
+func getBaseOutfit(f Formatter, temp float64) string {
+	tempInt := int(f.Round(temp)) // the shown value, so the marked row matches it
 	for _, level := range OutfitLevels {
 		if tempInt >= level.MinTemp && tempInt <= level.MaxTemp {
 			return level.Outfit
@@ -61,21 +55,28 @@ func getBaseOutfit(temp float64) string {
 // GetClothingRecommendation analyzes weather and air quality (a may be nil) and returns
 // clothing suggestions. Temperature, precipitation, and wind all come from the same
 // window of hours (now until Until), so the advice is consistent.
-func GetClothingRecommendation(f weather.Forecast, a []air.Forecast) ClothingRecommendation {
+func GetClothingRecommendation(fm Formatter, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
+	return clothingRecommendation(fm, NewWindow(f, fm.Now()), f, a)
+}
+
+// clothingRecommendation is GetClothingRecommendation over an existing window, so the
+// model builds the outfit once with the hours it already resolved.
+func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []air.Forecast) ClothingRecommendation {
 	var rec ClothingRecommendation
 	addNote := func(priority int, format string, args ...any) {
 		rec.Notes = append(rec.Notes, Note{priority, fmt.Sprintf(format, args...)})
 	}
 
-	rec.Until = clothingWindowEnd(clock())
-	hours := windowHours(f, rec.Until)
+	rec.Until = win.ClothingEnd()
+	hours := win.Until(rec.Until)
+	current := win.Current()
 
 	// Dress for the coldest it will feel; warm-weather advice uses the warmest it gets.
 	// Feels-like already includes wind chill and heat index, so no separate tips for those.
 	rec.Coldest, rec.Warmest, rec.ColdestAt = FeelsLikeRange(f, hours)
 	temp := rec.Coldest
 	hot := rec.Warmest
-	rec.Outfit = getBaseOutfit(temp)
+	rec.Outfit = getBaseOutfit(fm, temp)
 	rec.Accessories = []string{}
 
 	if temp < 40 {
@@ -98,7 +99,7 @@ func GetClothingRecommendation(f weather.Forecast, a []air.Forecast) ClothingRec
 	}
 
 	// Precipitation: the likeliest hour in the window
-	precipProb, precipType := windowPrecip(f, hours)
+	precipProb, precipType := windowPrecip(fm, f, hours)
 	if precipProb >= 70 {
 		rec.Accessories = append(rec.Accessories, "Umbrella", "Waterproof jacket or raincoat")
 		if temp < 45 {
@@ -110,14 +111,14 @@ func GetClothingRecommendation(f weather.Forecast, a []air.Forecast) ClothingRec
 	}
 
 	// Wind: the strongest sustained speed or gust in the window
-	if wind := windowWind(f, hours); wind >= 25 {
+	if wind := windowWind(hours, current); wind >= 25 {
 		addNote(notePriorityWind, "Very windy, up to %.0f %s - secure loose items", wind, windSpeedUnit)
 	} else if wind >= 15 {
 		addNote(notePriorityWind, "Breezy, up to %.0f %s", wind, windSpeedUnit)
 	}
 
 	// Humidity only changes fabric choice; its effect on temperature is already in feels-like.
-	if GetCurrentHourlyData(f).Humidity >= 0.7 && hot >= 75 {
+	if current.Humidity >= 0.7 && hot >= 75 {
 		addNote(notePriorityComfort, "Humid - choose moisture-wicking fabrics")
 	}
 
@@ -125,7 +126,7 @@ func GetClothingRecommendation(f weather.Forecast, a []air.Forecast) ClothingRec
 	if rec.Warmest-rec.Coldest >= 15 {
 		coldest := fmt.Sprintf("%.0f%s", rec.Coldest, temperatureUnit)
 		if rec.ColdestAt > 0 {
-			coldest += " at " + FormatTime(rec.ColdestAt)
+			coldest += " at " + fm.FormatTime(rec.ColdestAt)
 		}
 		addNote(notePriorityLayers, "Dress in layers - feels like %s, up to %.0f%s", coldest, rec.Warmest, temperatureUnit)
 	}
@@ -150,7 +151,7 @@ func GetClothingRecommendation(f weather.Forecast, a []air.Forecast) ClothingRec
 
 // windowPrecip returns the highest precipitation chance (as a percent) in hours and its
 // type, falling back to the first daily period when there are no hours.
-func windowPrecip(f weather.Forecast, hours []weather.DataPoint) (float64, string) {
+func windowPrecip(fm Formatter, f weather.Forecast, hours []weather.DataPoint) (float64, string) {
 	if len(hours) == 0 && len(f.Daily.Data) > 0 {
 		hours = f.Daily.Data[:1]
 	}
@@ -163,14 +164,14 @@ func windowPrecip(f weather.Forecast, hours []weather.DataPoint) (float64, strin
 	if kind == "" {
 		kind = "precipitation"
 	}
-	return ToPercent(prob), kind
+	return fm.ToPercent(prob), kind
 }
 
 // windowWind returns the strongest sustained wind or gust in hours,
 // falling back to the current hour when there are no hours.
-func windowWind(f weather.Forecast, hours []weather.DataPoint) float64 {
+func windowWind(hours []weather.DataPoint, current weather.DataPoint) float64 {
 	if len(hours) == 0 {
-		hours = []weather.DataPoint{GetCurrentHourlyData(f)}
+		hours = []weather.DataPoint{current}
 	}
 	wind := 0.0
 	for _, h := range hours {
@@ -180,12 +181,12 @@ func windowWind(f weather.Forecast, hours []weather.DataPoint) float64 {
 }
 
 // ClothingSummary prints a condensed clothing recommendation for the default report.
-func ClothingSummary(w weather.Forecast, a []air.Forecast) {
-	rec := GetClothingRecommendation(w, a)
+func ClothingSummary(r *Renderer, m Model) {
+	rec := m.Outfit
 
-	fmt.Println(Title("What to Wair"))
+	fmt.Fprintln(r.Out, r.Title("What to Wair"))
 
-	fmt.Fprintf(TW, "Outfit:\t%s\n", rec.Outfit)
+	fmt.Fprintf(r.TW, "Outfit:\t%s\n", rec.Outfit)
 
 	// The 3 most important accessories
 	if n := len(rec.Accessories); n > 0 {
@@ -193,18 +194,18 @@ func ClothingSummary(w weather.Forecast, a []air.Forecast) {
 		if n > 3 {
 			list += fmt.Sprintf(", +%d more", n-3)
 		}
-		fmt.Fprintf(TW, "Bring:\t%s\n", list)
+		fmt.Fprintf(r.TW, "Bring:\t%s\n", list)
 	}
 
 	if len(rec.Notes) > 0 {
-		fmt.Fprintf(TW, "Tip:\t%s\n", rec.Notes[0].Text)
+		fmt.Fprintf(r.TW, "Tip:\t%s\n", rec.Notes[0].Text)
 	}
 
 	// Point to the full report when there's more than fits here
 	if len(rec.Notes) > 1 || len(rec.Accessories) > 3 {
-		fmt.Fprintf(TW, "More:\tvaporwair clothing\n")
+		fmt.Fprintf(r.TW, "More:\tvaporwair clothing\n")
 	}
-	TW.Flush()
+	r.TW.Flush()
 }
 
 // sentenceList lowercases every item after the first, so a joined list reads as one phrase:
@@ -221,33 +222,32 @@ func sentenceList(items []string) []string {
 }
 
 // periodLabel is the first daily period's name ("This Afternoon", "Tonight"), or "Today".
-func periodLabel(w weather.Forecast) string {
-	if len(w.Daily.Data) > 0 && w.Daily.Data[0].PeriodName != "" {
-		return w.Daily.Data[0].PeriodName
+func periodLabel(m Model) string {
+	if m.Today != nil && m.Today.Point.PeriodName != "" {
+		return m.Today.Point.PeriodName
 	}
 	return "Today"
 }
 
 // ClothingReport prints a "What to Wair" recommendation report.
-func ClothingReport(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("What to Wair " + periodLabel(w)))
-	fmt.Println()
+func ClothingReport(r *Renderer, m Model) {
+	rec := m.Outfit
+	fmt.Fprintln(r.Out, r.Title("What to Wair "+periodLabel(m)))
+	fmt.Fprintln(r.Out)
 
-	rec := GetClothingRecommendation(w, a)
-	current := GetCurrentHourlyData(w)
-	FormatTemperatureWithFeelsLike(TW, "Current", Round(current.Temperature), Round(current.ApparentTemperature), temperatureUnit)
+	FormatTemperatureWithFeelsLike(r.TW, "Current", m.Current.TempF, m.Current.FeelsLikeF, temperatureUnit)
 	// Warmest is an actual temperature and Coldest a feels-like one, so label each.
-	coldest := fmt.Sprintf("feels as cold as %.0f%s", Round(rec.Coldest), temperatureUnit)
+	coldest := fmt.Sprintf("feels as cold as %.0f%s", m.OutfitLowF, temperatureUnit)
 	if rec.ColdestAt > 0 {
-		coldest += " at " + FormatTime(rec.ColdestAt)
+		coldest += " at " + r.FormatTime(rec.ColdestAt)
 	}
-	fmt.Fprintf(TW, "Until %s:\tup to %.0f%s, %s\n", rec.Until.Format("15:04"), Round(rec.Warmest), temperatureUnit, coldest)
-	TW.Flush()
-	fmt.Println()
+	fmt.Fprintf(r.TW, "Until %s:\tup to %.0f%s, %s\n", rec.Until.Format("15:04"), m.OutfitHighF, temperatureUnit, coldest)
+	r.TW.Flush()
+	fmt.Fprintln(r.Out)
 
 	// Outfit tiers, with the recommended one marked
-	basis := int(Round(rec.Coldest))
-	printTableHeader([]column{{"  Feels like", ""}, {"Outfit", ""}})
+	basis := int(m.OutfitLowF)
+	rows := make([][]string, 0, len(OutfitLevels))
 	for _, level := range OutfitLevels {
 		indicator := "  "
 		if basis >= level.MinTemp && basis <= level.MaxTemp {
@@ -264,15 +264,15 @@ func ClothingReport(w weather.Forecast, a []air.Forecast) {
 			tempRange = fmt.Sprintf("%d-%d%s", level.MinTemp, level.MaxTemp, temperatureUnit)
 		}
 
-		fmt.Fprintf(Table, "%s%s\t%s\n", indicator, tempRange, level.Outfit)
+		rows = append(rows, []string{indicator + tempRange, level.Outfit})
 	}
-	Table.Flush()
-	fmt.Println()
+	NewLayout([]Column{{Name: "  Feels like"}, {Name: "Outfit"}}, rows, r.Width).Write(r.Out)
+	fmt.Fprintln(r.Out)
 
 	if len(rec.Accessories) > 0 {
-		fmt.Println("Bring:")
+		fmt.Fprintln(r.Out, "Bring:")
 		for _, accessory := range rec.Accessories {
-			fmt.Printf("  - %s\n", accessory)
+			fmt.Fprintf(r.Out, "  - %s\n", accessory)
 		}
 	}
 
@@ -284,43 +284,43 @@ func ClothingReport(w weather.Forecast, a []air.Forecast) {
 		}
 	}
 	if len(tips) > 0 {
-		fmt.Println("Tips:")
+		fmt.Fprintln(r.Out, "Tips:")
 		for _, tip := range tips {
-			for i, line := range WrapText(tip, ReportWidth-4) {
+			for i, line := range r.WrapText(tip, r.Width-4) {
 				if i == 0 {
-					fmt.Printf("  - %s\n", line)
+					fmt.Fprintf(r.Out, "  - %s\n", line)
 				} else {
-					fmt.Printf("    %s\n", line)
+					fmt.Fprintf(r.Out, "    %s\n", line)
 				}
 			}
 		}
 	}
 
 	// Precipitation over the same hours as the outfit, so it explains any rain gear above
-	fmt.Println()
-	fmt.Println(Title("Precipitation"))
-	hours := windowHours(w, rec.Until)
+	fmt.Fprintln(r.Out)
+	fmt.Fprintln(r.Out, r.Title("Precipitation"))
+	hours := m.OutfitHours
 	until := rec.Until.Format("15:04")
-	if prob, kind := windowPrecip(w, hours); prob > 0 {
-		fmt.Fprintf(TW, "Until %s:\t%.0f%% chance of %s\n", until, prob, kind)
+	if m.OutfitPrecip > 0 {
+		fmt.Fprintf(r.TW, "Until %s:\t%.0f%% chance of %s\n", until, m.OutfitPrecip, m.OutfitPrecipType)
 		peak := false
 		for _, hour := range hours {
-			if hour.PrecipProbability < PrecipSignificantThreshold {
+			if hour.Point.PrecipProbability < PrecipSignificantThreshold {
 				continue
 			}
 			if !peak {
-				fmt.Fprintf(TW, "Peak times:\n")
+				fmt.Fprintf(r.TW, "Peak times:\n")
 				peak = true
 			}
-			kind := hour.PrecipType
+			kind := hour.Point.PrecipType
 			if kind == "" {
 				kind = "precip"
 			}
-			fmt.Fprintf(TW, "  %-8s  %.0f%% %s\n", FormatTime(hour.Time), ToPercent(hour.PrecipProbability), kind)
+			fmt.Fprintf(r.TW, "  %-8s  %.0f%% %s\n", r.FormatTime(hour.Point.Time), hour.PrecipPct, kind)
 		}
 	} else {
-		fmt.Fprintf(TW, "No precipitation expected until %s\n", until)
+		fmt.Fprintf(r.TW, "No precipitation expected until %s\n", until)
 	}
 
-	TW.Flush()
+	r.TW.Flush()
 }

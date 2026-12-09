@@ -1,0 +1,65 @@
+== DAILY FORECAST ==============================================================
+Today
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Pressure:     30.02 inHg
+Visibility:   4 miles
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Saturday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Sunday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Monday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Tuesday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Wednesday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.
+
+Thursday
+High:         12F
+Low:          -5F
+Snow Chance:  60%
+Wind:         18 mph from N (gusts 30)
+Humidity:     80%
+Dewpoint:     -8F
+Forecast:     Snow likely. Cloudy, with a high near 12.

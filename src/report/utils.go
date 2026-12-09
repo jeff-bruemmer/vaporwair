@@ -5,38 +5,10 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
-
-// GetCurrentHourlyData finds the hour in progress, or failing that the nearest future hour.
-// If no current or future hourly data is available, it returns the Currently data point.
-func GetCurrentHourlyData(w weather.Forecast) weather.DataPoint {
-	if len(w.Hourly.Data) == 0 {
-		return w.Currently
-	}
-
-	currentTime := float64(clock().Unix())
-	for _, hour := range w.Hourly.Data {
-		if hour.Time <= currentTime && currentTime < hour.Time+3600 {
-			return hour
-		}
-	}
-	current := w.Currently
-	minDiff := float64(999999999)
-
-	for _, hour := range w.Hourly.Data {
-		diff := hour.Time - currentTime
-		if diff >= 0 && diff < minDiff {
-			current = hour
-			minDiff = diff
-		}
-	}
-
-	return current
-}
 
 // CapitalizeFirst capitalizes the first letter of a string.
 // Handles special cases like "rain/snow" -> "Rain/Snow".
@@ -113,50 +85,6 @@ func GetHighestAQIForToday(a []air.Forecast) (aqi int, particle, category string
 	}
 
 	return aqi, particle, category
-}
-
-// WrapText wraps text to specified width, breaking on word boundaries.
-// Width is measured in runes so multi-byte characters like ° count as one column.
-// Returns a slice of strings, one for each line.
-func WrapText(text string, width int) []string {
-	if utf8.RuneCountInString(text) <= width {
-		return []string{text}
-	}
-
-	words := strings.Fields(text)
-	var lines []string
-	var currentLine string
-
-	for _, word := range words {
-		if currentLine == "" {
-			currentLine = word
-		} else if utf8.RuneCountInString(currentLine)+1+utf8.RuneCountInString(word) <= width {
-			currentLine += " " + word
-		} else {
-			lines = append(lines, currentLine)
-			currentLine = word
-		}
-	}
-
-	if currentLine != "" {
-		lines = append(lines, currentLine)
-	}
-
-	return lines
-}
-
-// FormatWindString formats wind speed and direction with optional gust information.
-// If withFrom is true, uses "from {direction}" format, otherwise uses "{direction}" format.
-func FormatWindString(speed, bearing, gust float64, unit string, withFrom bool) string {
-	dir := DegreesToCardinal(bearing)
-	if withFrom {
-		dir = "from " + dir
-	}
-	s := fmt.Sprintf("%.0f %s %s", speed, unit, dir)
-	if gust > 0 {
-		s += fmt.Sprintf(" (gusts %.0f)", gust)
-	}
-	return s
 }
 
 // DegreesToCardinal converts wind bearing in degrees to cardinal direction.
@@ -247,31 +175,6 @@ func AQICategory(name string) string {
 	return name
 }
 
-// clock is the report's notion of now; tests replace it to render a fixed time of day.
-var clock = time.Now
-
-// clothingWindowEnd is when the hours you'd dress for end: midnight, so an evening
-// recommendation isn't driven by tomorrow's pre-dawn low. Late at night the window
-// still spans at least ClothingMinHours, and never more than ClothingHours.
-func clothingWindowEnd(now time.Time) time.Time {
-	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-	end := min(midnight.Unix(), now.Add(ClothingHours*time.Hour).Unix())
-	end = max(end, now.Add(ClothingMinHours*time.Hour).Unix())
-	return time.Unix(end, 0).In(now.Location())
-}
-
-// windowHours returns the hourly data points from the hour in progress up to end.
-func windowHours(w weather.Forecast, end time.Time) []weather.DataPoint {
-	var hours []weather.DataPoint
-	for _, h := range upcomingHours(w.Hourly.Data) {
-		if h.Time >= float64(end.Unix()) {
-			break
-		}
-		hours = append(hours, h)
-	}
-	return hours
-}
-
 // FeelsLikeRange returns the coldest feels-like temperature (and the hour it occurs)
 // and the warmest actual temperature over hours. It falls back to the first daily
 // period's low and high, with a zero coldestAt, when hours is empty.
@@ -290,14 +193,6 @@ func FeelsLikeRange(w weather.Forecast, hours []weather.DataPoint) (coldest, war
 		warmest = max(warmest, h.Temperature)
 	}
 	return coldest, warmest, coldestAt
-}
-
-// IsNightPeriod reports whether a daily period is overnight. After about 6pm NOAA's first
-// period is one, and it has no daytime high. Forecasts cached before Night was recorded
-// fall back to the period name ("Tonight", "Overnight", "Monday Night").
-func IsNightPeriod(day weather.DataPoint) bool {
-	name := day.PeriodName
-	return day.Night || name == "Tonight" || name == "Overnight" || strings.HasSuffix(name, " Night")
 }
 
 // FormatAlertWindow describes when an alert applies relative to now:
@@ -335,29 +230,6 @@ func FormatDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
-}
-
-// Truncate shortens s to at most n runes, ending in "..." when cut.
-func Truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	if n <= 3 {
-		return string(r[:n])
-	}
-	return string(r[:n-3]) + "..."
-}
-
-// upcomingHours drops hours that have already ended; NOAA's hourly feed can lag by an hour or two.
-func upcomingHours(data []weather.DataPoint) []weather.DataPoint {
-	hourStart := float64(clock().Add(-time.Hour).Unix())
-	for i, h := range data {
-		if h.Time > hourStart {
-			return data[i:]
-		}
-	}
-	return nil
 }
 
 // DropPast removes what a forecast has outlived by now: expired alerts, daily periods that

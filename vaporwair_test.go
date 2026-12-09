@@ -14,7 +14,9 @@ import (
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/cache"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
+	"github.com/jeff-bruemmer/vaporwair/src/report"
 	"github.com/jeff-bruemmer/vaporwair/src/storage"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
@@ -23,10 +25,10 @@ import (
 // byIP marks it as located by IP; defaultZip is the saved default in the returned config.
 func cacheAged(t *testing.T, age time.Duration, byIP bool, defaultZip string) storage.AppConfig {
 	t.Helper()
-	a := storage.AppConfig{ConfigDir: t.TempDir(), CacheDir: t.TempDir(), CacheTimeoutMinutes: 5}
+	a := storage.AppConfig{ConfigDir: t.TempDir(), CacheDir: t.TempDir()}
 	a.Config.DefaultZipCode = defaultZip
 	coords := geolocation.Coordinates{Latitude: "44.4759", Longitude: "-73.2121", City: "Burlington", Zip: "05401"}
-	if err := storage.SaveForecasts(a, coords, byIP, weather.Forecast{Timezone: "America/New_York"}, []air.Forecast{}); err != nil {
+	if err := storage.SaveForecasts(a, coords, byIP, weather.Forecast{Timezone: "America/New_York"}, []air.Forecast{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	info := storage.APICallInfo{Time: time.Now().Add(-age), Coordinates: coords, ByIP: byIP}
@@ -36,50 +38,43 @@ func cacheAged(t *testing.T, age time.Duration, byIP bool, defaultZip string) st
 	return a
 }
 
-// setFlags sets the location flags for one test and restores every option afterwards.
-func setFlags(t *testing.T, zip string, current, refreshFlag bool) {
+// resetOptions clears the option globals for one test and restores them afterwards.
+func resetOptions(t *testing.T) {
 	t.Helper()
 	oldZip, oldDefault, oldClear, oldCurrent, oldRefresh := zipCode, defaultZip, clearDefault, useCurrentLocation, refresh
-	oldJSON, oldVersion, oldNotes, oldByIP, oldSelected := jsonOutput, showVersion, notes, locatedByIP, selected
-	zipCode, useCurrentLocation, refresh = zip, current, refreshFlag
-	defaultZip, clearDefault, jsonOutput, showVersion, notes, locatedByIP = "", false, false, false, nil, false
+	oldJSON, oldVersion, oldNotes, oldSelected := jsonOutput, showVersion, notes, selected
+	zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = "", "", false, false, false
+	jsonOutput, showVersion, notes, selected = false, false, nil, reports[0]
 	t.Cleanup(func() {
 		zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = oldZip, oldDefault, oldClear, oldCurrent, oldRefresh
-		jsonOutput, showVersion, notes, locatedByIP, selected = oldJSON, oldVersion, oldNotes, oldByIP, oldSelected
+		jsonOutput, showVersion, notes, selected = oldJSON, oldVersion, oldNotes, oldSelected
 	})
 }
 
-func TestLoadCachedForecasts(t *testing.T) {
+// resolveRequest turns one set of flags and the config into the run's request.
+func TestResolveRequest(t *testing.T) {
 	tests := []struct {
-		name       string
-		age        time.Duration
-		byIP       bool
-		defaultZip string
-		zip        string
-		current    bool
-		refresh    bool
-		stale      bool
-		want       bool
+		name         string
+		zip          string
+		current      bool
+		refresh      bool
+		savedDefault string
+		want         cache.Request
+		wantFallback bool
 	}{
-		{"fresh cache is used", time.Minute, false, "05401", "", false, false, false, true},
-		{"expired cache is not used normally", 2 * time.Hour, false, "05401", "", false, false, false, false},
-		{"expired cache is used when offline", 2 * time.Hour, false, "05401", "", false, false, true, true},
-		{"offline fallback works after -refresh", 2 * time.Hour, false, "05401", "", false, true, true, true},
-		{"cache older than a day is not used offline", 25 * time.Hour, false, "05401", "", false, false, true, false},
-		{"offline fallback respects the requested zip", 2 * time.Hour, false, "05401", "10001", false, false, true, false},
-		{"-current never uses the cache", 2 * time.Hour, false, "05401", "", true, false, true, false},
-		{"-refresh bypasses a fresh cache", time.Minute, false, "05401", "", false, true, false, false},
-		{"a -zip cache is used for the same -zip", time.Minute, false, "", "05401", false, false, false, true},
-		{"a one-off -zip cache is not shown as the IP location", time.Minute, false, "", "", false, false, false, false},
-		{"an IP cache is used for IP location", time.Minute, true, "", "", false, false, false, true},
-		{"an IP cache is not used for a zip", time.Minute, true, "", "05401", false, false, false, false},
+		{"no flags asks for the IP location", "", false, false, "", cache.Request{}, false},
+		{"a zip flag is the request", "10001", false, false, "05401", cache.Request{Zip: "10001"}, false},
+		{"the saved default is the request", "", false, false, "05401", cache.Request{Zip: "05401"}, true},
+		{"-current asks for IP", "", true, false, "05401", cache.Request{ByIP: true}, false},
+		{"-refresh rides along", "", false, true, "05401", cache.Request{Zip: "05401", Refresh: true}, true},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			appConfig := cacheAged(t, tt.age, tt.byIP, tt.defaultZip)
-			setFlags(t, tt.zip, tt.current, tt.refresh)
-			if _, _, _, got := loadCachedForecasts(appConfig, tt.stale); got != tt.want {
-				t.Errorf("loadCachedForecasts(stale=%v) = %v, want %v", tt.stale, got, tt.want)
+			resetOptions(t)
+			appConfig := storage.AppConfig{Config: storage.Config{DefaultZipCode: tt.savedDefault}}
+			zipCode, useCurrentLocation, refresh = tt.zip, tt.current, tt.refresh
+			if got := resolveRequest(appConfig); got.Request != tt.want || got.fallback != tt.wantFallback {
+				t.Errorf("resolveRequest = %+v fallback %v, want %+v fallback %v", got.Request, got.fallback, tt.want, tt.wantFallback)
 			}
 		})
 	}
@@ -88,9 +83,9 @@ func TestLoadCachedForecasts(t *testing.T) {
 // A missing cache file is a cache miss, not a fatal error.
 func TestLoadCachedForecastsMissingWeatherFile(t *testing.T) {
 	appConfig := cacheAged(t, time.Minute, false, "05401")
-	setFlags(t, "", false, false)
 	os.Remove(appConfig.CacheFile(storage.SavedWeatherFileName))
-	if _, _, _, ok := loadCachedForecasts(appConfig, false); ok {
+	policy := cache.Policy{Store: cache.DiskStore{AppConfig: appConfig}}
+	if _, ok := loadCachedForecasts(policy, cache.Request{Zip: "05401"}, time.Now(), false); ok {
 		t.Error("expected a cache miss when the weather file is missing")
 	}
 }
@@ -131,8 +126,10 @@ func TestPrintHeaderMarksOfflineCache(t *testing.T) {
 		{now.Add(-2 * time.Hour), true, false, "| cached 2h ago (offline)\n"},
 	}
 	for _, tt := range tests {
-		out := captureOutput(t, &os.Stdout, func() { PrintHeader(now, c, tt.cachedAt, tt.stale, tt.byIP) })
-		if !strings.Contains(out, tt.want) {
+		var buf bytes.Buffer
+		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
+		PrintHeader(r, now, c, tt.cachedAt, tt.stale, tt.byIP)
+		if out := buf.String(); !strings.Contains(out, tt.want) {
 			t.Errorf("PrintHeader = %q, want it to contain %q", out, tt.want)
 		}
 	}
@@ -140,7 +137,7 @@ func TestPrintHeaderMarksOfflineCache(t *testing.T) {
 
 // Warnings go to stderr, so piped or redirected reports stay clean.
 func TestNotesGoToStderr(t *testing.T) {
-	setFlags(t, "", false, false)
+	resetOptions(t)
 	notes = []string{"Air quality unavailable"}
 	var stderr string
 	stdout := captureOutput(t, &os.Stdout, func() {
@@ -205,7 +202,7 @@ func TestSelectReport(t *testing.T) {
 		{[]string{"-default=05401", "-zip=10001"}, "insights", "10001", nil},
 	}
 	for _, c := range cases {
-		setFlags(t, "", false, false)
+		resetOptions(t)
 		got, err := selectReport(newFlagSet(), c.args)
 		switch {
 		case c.wantErr == errAny && err != nil:
@@ -235,7 +232,7 @@ func TestSelectReportErrorHints(t *testing.T) {
 		"-c=true":         "vaporwair clothing",
 	}
 	for arg, want := range cases {
-		setFlags(t, "", false, false)
+		resetOptions(t)
 		_, err := selectReport(newFlagSet(), []string{arg})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: err = %v, want it to contain %q", arg, err, want)
@@ -246,7 +243,7 @@ func TestSelectReportErrorHints(t *testing.T) {
 // -default=ip clears the saved default and uses IP location for this run, so a cache for
 // the old default is not shown as the IP location.
 func TestDefaultIPClearsDefault(t *testing.T) {
-	setFlags(t, "", false, false)
+	resetOptions(t)
 	if _, err := selectReport(newFlagSet(), []string{"-default=IP"}); err != nil {
 		t.Fatal(err)
 	}
@@ -257,6 +254,9 @@ func TestDefaultIPClearsDefault(t *testing.T) {
 	applyDefaultFlag(&a)
 	if a.Config.DefaultZipCode != "" || !useCurrentLocation {
 		t.Errorf("after -default=ip: default %q current %v", a.Config.DefaultZipCode, useCurrentLocation)
+	}
+	if got := resolveRequest(a); !got.ByIP {
+		t.Errorf("after -default=ip: request %+v, want an IP request", got.Request)
 	}
 }
 
@@ -274,12 +274,13 @@ func TestSaveDefaultZip(t *testing.T) {
 		return c.DefaultZipCode
 	}
 
-	setFlags(t, "10001", false, false)
+	resetOptions(t)
+	zipCode = "10001"
 	if out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") }); out != "" || saved() != "" {
 		t.Errorf("-zip changed the default to %q (stderr %q)", saved(), out)
 	}
 
-	setFlags(t, "", false, false)
+	zipCode = ""
 	defaultZip = "05401"
 	out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") })
 	if saved() != "05401" || !strings.Contains(out, "05401 is now your default location") {
@@ -357,9 +358,12 @@ func TestPrintJSON(t *testing.T) {
 		"clothing": {"outfit", "hours"},
 	}
 	for _, spec := range reports {
-		setFlags(t, "", false, false)
+		resetOptions(t)
 		selected, jsonOutput = spec, true
-		out := captureOutput(t, &os.Stdout, func() { render(now, c, now.Add(-time.Minute), false, w, nil) })
+		var buf bytes.Buffer
+		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
+		render(r, now, c, now.Add(-time.Minute), false, false, w, nil)
+		out := buf.String()
 
 		var got map[string]any
 		if err := json.Unmarshal([]byte(out), &got); err != nil {

@@ -1,0 +1,10 @@
+== WEATHER ALERTS ==============================================================
+Active alerts: 1
+
+! WINTER STORM WARNING
+Effective:       Wed Dec 9, 07:00 EST
+Expires:         Thu Dec 10, 03:00 EST
+Time Remaining:  20 hours, 0 minutes
+What:            Heavy snow.
+Where:           Grafton County.
+When:            Until 7 PM Saturday.

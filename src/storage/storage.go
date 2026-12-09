@@ -37,10 +37,9 @@ type Config struct {
 
 // AppConfig holds runtime configuration for the application.
 type AppConfig struct {
-	Config              Config
-	ConfigDir           string
-	CacheDir            string
-	CacheTimeoutMinutes float64
+	Config    Config
+	ConfigDir string
+	CacheDir  string
 	// FirstRun is true when this run created the config file.
 	FirstRun bool
 }
@@ -149,7 +148,7 @@ func GetConfig(path string) (Config, error) {
 // InitializeAppConfig sets up and returns the complete application configuration.
 // It creates the config and cache directories and, on first run, the config file.
 func InitializeAppConfig() (AppConfig, error) {
-	appConfig := AppConfig{CacheTimeoutMinutes: CacheTimeoutMinutes}
+	appConfig := AppConfig{}
 
 	var err error
 	if appConfig.ConfigDir, err = ConfigDir(); err != nil {
@@ -219,10 +218,11 @@ func UpdateDefaultZipCode(path string, zipCode string) error {
 	return saveJSON(path, config, 0600)
 }
 
-// SaveForecasts caches both forecasts and the call info that vouches for them. The call
-// info is removed first and written last, so a save that fails or is interrupted midway
-// leaves no cache, rather than one that pairs a location with another place's forecast.
-func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast) error {
+// SaveForecasts caches both forecasts and the call info that vouches for them, stamped
+// with the call time. The call info is removed first and written last, so a save that
+// fails or is interrupted midway leaves no cache, rather than one that pairs a location
+// with another place's forecast.
+func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast, callTime time.Time) error {
 	callFile := a.CacheFile(SavedCallFileName)
 	if err := os.Remove(callFile); err != nil && !os.IsNotExist(err) {
 		return err
@@ -233,7 +233,7 @@ func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather
 	if err := saveJSON(a.CacheFile(SavedAirFileName), af, 0644); err != nil {
 		return err
 	}
-	return SaveCall(callFile, APICallInfo{Time: time.Now(), Coordinates: c, ByIP: byIP})
+	return SaveCall(callFile, APICallInfo{Time: callTime, Coordinates: c, ByIP: byIP})
 }
 
 // SaveCall saves info for future calls.

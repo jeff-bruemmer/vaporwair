@@ -4,6 +4,10 @@
 
 Contains the data structures and utilities for retrieving forecasts from the AirNow API.
 
+## cache
+
+Decides whether a saved forecast may serve a run: fresh, stale, or a miss.
+
 ## dialer
 
 Sends every API request, with a timeout, and rewrites network failures for people (naming the host, never the URL, which can carry an API key).

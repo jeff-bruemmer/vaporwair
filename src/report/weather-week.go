@@ -2,106 +2,60 @@ package report
 
 import (
 	"fmt"
-	"strings"
 	"time"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-// weekDayWidth is a long day name like "This Afternoon", for sizing the Conditions column.
+// weekDayWidth reserves room for a long period name like "This Afternoon", so the
+// Conditions column is cut to a width that fits any day label.
 const weekDayWidth = len("This Afternoon")
 
-func WeatherWeek(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Week Ahead"))
-	days := LimitData(w.Daily.Data, 7)
-	showGust := anyGust(days)
+func WeatherWeek(r *Renderer, m Model) {
+	fmt.Fprintln(r.Out, r.Title("Week Ahead"))
+	days := m.Days
+	showGust := anyGustDays(days)
 
 	// No humidity column: NOAA's daily periods don't include it.
-	cols := []column{{"Day", ""}, {"Low", temperatureUnit}, {"High", temperatureUnit}, {"Precip", percentUnit}, {"Wind", windSpeedUnit}}
+	cols := []Column{{Name: "Day", MinWidth: weekDayWidth}, {Name: "Low", Unit: temperatureUnit}, {Name: "High", Unit: temperatureUnit}, {Name: "Precip", Unit: percentUnit}, {Name: "Wind", Unit: windSpeedUnit, MinWidth: windCellWidth}}
 	if showGust {
-		cols = append(cols, column{"Gust", windSpeedUnit})
+		cols = append(cols, Column{Name: "Gust", Unit: windSpeedUnit})
 	}
-	fixed := tableFixedWidth(cols, weekDayWidth)
-	cols = append(cols, column{"Conditions", ""})
-	printTableHeader(cols)
+	cols = append(cols, Column{Name: "Conditions"})
 
+	rows := make([][]string, 0, len(days))
 	for _, day := range days {
 		// Period name (e.g., "Today", "Monday") is clearer than abbreviated weekday
-		dayLabel := day.PeriodName
+		dayLabel := day.Point.PeriodName
 		if dayLabel == "" {
-			dayLabel = time.Unix(int64(day.Time), 0).Format("Mon")
+			dayLabel = time.Unix(int64(day.Point.Time), 0).Format("Mon")
 		}
 		// A night period has no daytime high; NOAA's value is just the warmest hour left.
 		high := "-"
-		if !IsNightPeriod(day) {
-			high = fmt.Sprintf("%.0f", day.TemperatureMax)
+		if day.High != nil {
+			high = fmt.Sprintf("%.0f", *day.High)
 		}
-		fmt.Fprintf(Table, "%s\t%.0f\t%s\t%.0f\t%.0f %s\t",
+		row := []string{
 			dayLabel,
-			day.TemperatureMin,
+			fmt.Sprintf("%.0f", day.Low),
 			high,
-			ToPercent(day.PrecipProbability),
-			day.WindSpeed,
-			DegreesToCardinal(day.WindBearing),
-		)
+			fmt.Sprintf("%.0f", day.PrecipPct),
+			fmt.Sprintf("%.0f %s", day.WindMph, day.WindDir),
+		}
 		if showGust {
-			fmt.Fprintf(Table, "%s\t", gustCell(day.WindGust))
+			row = append(row, gustCell(day.GustMph))
 		}
-		fmt.Fprintf(Table, "%s\n", Truncate(day.Summary, max(ReportWidth-fixed, 12)))
+		row = append(row, day.Point.Summary)
+		rows = append(rows, row)
 	}
-	Table.Flush()
+
+	NewLayout(cols, rows, r.Width).Write(r.Out)
 }
 
-// column is one table column: its header and the unit shown beneath it.
-type column struct {
-	name, unit string
-}
-
-// printTableHeader writes the header row and, under it, the units row.
-// Tables without units (air quality, the outfit scale) get no units row.
-func printTableHeader(cols []column) {
-	names := make([]string, len(cols))
-	units := make([]string, len(cols))
-	hasUnits := false
-	for i, c := range cols {
-		names[i], units[i] = c.name, c.unit
-		hasUnits = hasUnits || c.unit != ""
-	}
-	fmt.Fprintln(Table, strings.Join(names, "\t"))
-	if hasUnits {
-		fmt.Fprintln(Table, strings.Join(units, "\t"))
-	}
-}
-
-// tableFixedWidth estimates the width of cols as Table will lay them out, given the widest
-// first-column cell, so a trailing Conditions column can be truncated to what's left.
-func tableFixedWidth(cols []column, firstWidth int) int {
-	width := max(firstWidth, len(cols[0].name)) + padding
-	for _, c := range cols[1:] {
-		cell := max(len(c.name), len(c.unit), 3) // numbers are at most 3 wide ("-15", "100")
-		if c.name == "Wind" {
-			cell = max(cell, len("18 NNW")) // wind cells carry a direction
-		}
-		width += cell + padding
-	}
-	return width
-}
-
-// anyGust reports whether any data point has a gust, so an all-blank Gust column can be dropped.
-func anyGust(data []weather.DataPoint) bool {
-	for _, d := range data {
-		if d.WindGust > 0 {
+// anyGustDays reports whether any day has a gust, so an all-blank Gust column can be dropped.
+func anyGustDays(days []Day) bool {
+	for _, d := range days {
+		if d.GustMph != nil {
 			return true
 		}
 	}
 	return false
-}
-
-// gustCell formats a gust speed, or "-" for an hour or day without one.
-func gustCell(g float64) string {
-	if g > 0 {
-		return fmt.Sprintf("%.0f", g)
-	}
-	return "-"
 }

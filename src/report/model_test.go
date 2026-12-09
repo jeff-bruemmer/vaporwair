@@ -1,0 +1,136 @@
+package report
+
+import (
+	"strings"
+	"testing"
+	"time"
+)
+
+// TestModelResolvesFactsOnce builds the shared fixture and checks the values both
+// adapters read: the current hour, rounding, missing dewpoint and gust, high and low,
+// and the outfit window.
+func TestModelResolvesFactsOnce(t *testing.T) {
+	now := time.Now().Truncate(time.Hour)
+	w, a := fixtureForecast()
+	w.Hourly.Data[0].DewPoint = 0
+	w.Hourly.Data[0].WindGust = 0
+	w.Hourly.Data[0].Temperature = 10.6
+	w.Hourly.Data[0].ApparentTemperature = -2.4
+
+	r := testRenderer(nil, now)
+	m := Build(w, a, r.Formatter)
+	if got := m.Current.Point.Time; got != float64(now.Unix()) {
+		t.Errorf("current hour starts at %.0f, want %.0f", got, float64(now.Unix()))
+	}
+	if m.Current.TempF != 11 || m.Current.FeelsLikeF != -2 {
+		t.Errorf("current temperatures = %.0f/%.0f, want rounded 11/-2", m.Current.TempF, m.Current.FeelsLikeF)
+	}
+	if m.Current.DewpointF != nil {
+		t.Errorf("missing dewpoint = %v, want nil", *m.Current.DewpointF)
+	}
+	if m.Current.GustMph != nil {
+		t.Errorf("missing gust = %v, want nil", *m.Current.GustMph)
+	}
+	if m.Today == nil || m.Today.High == nil || *m.Today.High != 12 || m.Today.Low != -5 {
+		t.Errorf("today high/low = %+v, want 12/-5", m.Today)
+	}
+	if len(m.Days) < 2 || m.Days[1].High == nil || *m.Days[1].High != 12 {
+		t.Errorf("tomorrow = %+v, want a high of 12", m.Days)
+	}
+
+	wantEnd := NewWindow(w, now).ClothingEnd()
+	if !m.Outfit.Until.Equal(wantEnd) {
+		t.Errorf("outfit until %s, want %s", m.Outfit.Until, wantEnd)
+	}
+	if len(m.OutfitHours) == 0 {
+		t.Fatal("outfit window has no hours")
+	}
+	for _, h := range m.OutfitHours {
+		if h.Point.Time >= float64(wantEnd.Unix()) {
+			t.Errorf("outfit hour %s is outside the window ending %s", time.Unix(int64(h.Point.Time), 0), wantEnd)
+		}
+	}
+	if m.OutfitLowF != r.Round(m.Outfit.Coldest) {
+		t.Errorf("outfit low = %.0f, want the rounded coldest feels-like", m.OutfitLowF)
+	}
+}
+
+// A night period has no daytime high in the model or in the JSON adapter.
+func TestModelNightDayMatchesJSON(t *testing.T) {
+	now := at(19, 11)
+	m := Build(eveningForecast(), nil, testRenderer(nil, now).Formatter)
+
+	if m.Today == nil || !m.Today.Night || m.Today.High != nil || m.Today.Low != 37 {
+		t.Fatalf("today = %+v, want a night with a 37 low and no high", m.Today)
+	}
+	if len(m.Days) < 2 || m.Days[1].High == nil || *m.Days[1].High != 61 {
+		t.Fatalf("tomorrow high = %+v, want 61", m.Days[1].High)
+	}
+
+	days := DaysData(m)["days"].([]DayJSON)
+	if !days[0].Night || days[0].HighF != nil || days[0].LowF != 37 {
+		t.Errorf("JSON tonight = %+v, want night, null high, 37 low", days[0])
+	}
+	if days[1].HighF == nil || *days[1].HighF != 61 {
+		t.Errorf("JSON tomorrow high = %v, want 61", days[1].HighF)
+	}
+}
+
+// The outfit and its JSON hours cover the same window.
+func TestModelOutfitWindowMatchesJSON(t *testing.T) {
+	now := at(19, 11)
+	m := Build(eveningForecast(), nil, testRenderer(nil, now).Formatter)
+
+	outfit := ClothingData(m)["outfit"].(OutfitJSON)
+	if outfit.Until != m.Outfit.Until.Format(time.RFC3339) {
+		t.Errorf("JSON outfit until %q, want %q", outfit.Until, m.Outfit.Until.Format(time.RFC3339))
+	}
+	if outfit.FeelsLikeLowF != m.OutfitLowF || outfit.HighF != m.OutfitHighF {
+		t.Errorf("JSON outfit temperatures = %.0f/%.0f, want %.0f/%.0f", outfit.FeelsLikeLowF, outfit.HighF, m.OutfitLowF, m.OutfitHighF)
+	}
+
+	hours := ClothingData(m)["hours"].([]HourJSON)
+	if len(hours) != len(m.OutfitHours) {
+		t.Fatalf("JSON outfit has %d hours, model has %d", len(hours), len(m.OutfitHours))
+	}
+	for i, h := range m.OutfitHours {
+		if hours[i].Time != unixRFC3339(h.Point.Time) {
+			t.Errorf("outfit hour %d = %q, want %q", i, hours[i].Time, unixRFC3339(h.Point.Time))
+		}
+	}
+}
+
+// Text and JSON show the same rounded temperatures and the same missing values.
+func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
+	now := time.Now().Truncate(time.Hour)
+	w, a := fixtureForecast()
+	w.Hourly.Data[0].DewPoint = 0
+	w.Hourly.Data[0].WindGust = 0
+	w.Hourly.Data[0].Temperature = 10.6
+	w.Hourly.Data[0].ApparentTemperature = -2.4
+
+	m := Build(w, a, testRenderer(nil, now).Formatter)
+	hour := HourlyData(m)["hours"].([]HourJSON)[0]
+	if hour.TempF != 11 || hour.FeelsLikeF != -2 {
+		t.Errorf("JSON temperatures = %.0f/%.0f, want 11/-2", hour.TempF, hour.FeelsLikeF)
+	}
+	if hour.DewpointF != nil || hour.GustMph != nil {
+		t.Errorf("JSON missing values = %v/%v, want null", hour.DewpointF, hour.GustMph)
+	}
+
+	out := captureAt(t, now, func(r *Renderer) { WeatherHourly(r, Build(w, a, r.Formatter)) })
+	var row string
+	for _, line := range strings.Split(out, "\n") {
+		if strings.HasPrefix(line, now.Format("15:04")) {
+			row = line
+			break
+		}
+	}
+	if row == "" {
+		t.Fatalf("hourly report has no row for the current hour:\n%s", out)
+	}
+	fields := strings.Fields(row)
+	if len(fields) < 9 || fields[1] != "11" || fields[2] != "-2" || fields[3] != "0" || fields[8] != "-" {
+		t.Errorf("hourly row = %q, want rounded 11/-2, no dewpoint, and no gust", row)
+	}
+}

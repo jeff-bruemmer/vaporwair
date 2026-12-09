@@ -40,6 +40,22 @@ type DataPoint struct {
 	Night bool `json:"night,omitempty"`
 }
 
+// HasDaytimeHigh reports whether a daily period has a daytime high. A night period does
+// not: NOAA's temperature for it is the overnight low. Forecasts cached before Night was
+// recorded fall back to the period name ("Tonight", "Overnight", "Monday Night").
+func (d DataPoint) HasDaytimeHigh() bool {
+	name := d.PeriodName
+	return !d.Night && name != "Tonight" && name != "Overnight" && !strings.HasSuffix(name, " Night")
+}
+
+// DayHigh returns the daytime high and true, or 0 and false for a night period.
+func (d DataPoint) DayHigh() (float64, bool) {
+	if !d.HasDaytimeHigh() {
+		return 0, false
+	}
+	return d.TemperatureMax, true
+}
+
 type DataBlock struct {
 	Data []DataPoint `json:"data"`
 }
@@ -286,8 +302,9 @@ func GetNOAAForecast(forecastURL string) (NOAAForecastResponse, error) {
 }
 
 // ConvertNOAAToForecast converts NOAA API response to our Forecast structure.
-// The caller sets Timezone and Alerts, which come from other requests.
-func ConvertNOAAToForecast(dailyForecast NOAAForecastResponse, hourlyForecast NOAAForecastResponse, c geolocation.Coordinates) Forecast {
+// The caller sets Timezone and Alerts, which come from other requests. now is the
+// moment the forecast is for, so the caller's clock decides which hours remain.
+func ConvertNOAAToForecast(dailyForecast NOAAForecastResponse, hourlyForecast NOAAForecastResponse, c geolocation.Coordinates, now time.Time) Forecast {
 	var forecast Forecast
 
 	forecast.Latitude = parseFloat(c.Latitude)
@@ -303,7 +320,7 @@ func ConvertNOAAToForecast(dailyForecast NOAAForecastResponse, hourlyForecast NO
 	// A "Tonight" entry has no daytime high; use the warmest hour of tonight not yet over.
 	if periods := dailyForecast.Properties.Periods; len(periods) > 0 && !periods[0].IsDaytime {
 		if end, err := time.Parse(time.RFC3339, periods[0].EndTime); err == nil {
-			hourStart := float64(time.Now().Add(-time.Hour).Unix())
+			hourStart := float64(now.Add(-time.Hour).Unix())
 			for _, h := range forecast.Hourly.Data {
 				if h.Time > hourStart && h.Time < float64(end.Unix()) && h.Temperature > forecast.Daily.Data[0].TemperatureMax {
 					forecast.Daily.Data[0].TemperatureMax = h.Temperature
@@ -522,7 +539,8 @@ func GetNOAAObservation(stationsURL string) (NOAAObservationProperties, error) {
 }
 
 // GetNOAAWeatherForecast is the main function to get weather forecast from NOAA API.
-func GetNOAAWeatherForecast(c geolocation.Coordinates) (Forecast, error) {
+// now is the moment the forecast is for.
+func GetNOAAWeatherForecast(c geolocation.Coordinates, now time.Time) (Forecast, error) {
 	points, err := GetNOAAGridPoint(c)
 	if err != nil {
 		return Forecast{}, err
@@ -562,7 +580,7 @@ func GetNOAAWeatherForecast(c geolocation.Coordinates) (Forecast, error) {
 		return Forecast{}, err
 	}
 
-	forecast := ConvertNOAAToForecast(dailyForecast, hourlyForecast, c)
+	forecast := ConvertNOAAToForecast(dailyForecast, hourlyForecast, c, now)
 	forecast.Timezone = points.Properties.TimeZone
 	forecast.Alerts = alerts
 	forecast.AlertsUnavailable = alertsErr != nil

@@ -6,41 +6,38 @@ import (
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
 // AirQuality prints AQI levels for each forecast day and pollutant.
-func AirQuality(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Air Quality Forecast"))
+func AirQuality(r *Renderer, m Model) {
+	fmt.Fprintln(r.Out, r.Title("Air Quality Forecast"))
 
 	// Category data can exist even when the numeric AQI is still pending (-1)
 	hasData := false
-	for _, f := range a {
-		if f.Category.Name != "" {
+	for _, f := range m.Air {
+		if f.Category != "" {
 			hasData = true
 			break
 		}
 	}
 	if !hasData {
-		fmt.Println("No air quality data available.")
+		fmt.Fprintln(r.Out, "No air quality data available.")
 		return
 	}
 
 	// Same layout as the other tables: the date shows once per day, and each day's
 	// pollutants are sorted by name so rows line up from one day to the next.
-	rows := slices.Clone(a)
-	slices.SortStableFunc(rows, func(x, y air.Forecast) int {
+	rows := slices.Clone(m.Air)
+	slices.SortStableFunc(rows, func(x, y AirRow) int {
 		return cmp.Or(
-			cmp.Compare(strings.TrimSpace(x.DateForecast), strings.TrimSpace(y.DateForecast)),
-			cmp.Compare(x.ParameterName, y.ParameterName))
+			cmp.Compare(strings.TrimSpace(x.Date), strings.TrimSpace(y.Date)),
+			cmp.Compare(x.Pollutant, y.Pollutant))
 	})
-	printTableHeader([]column{{"Day", ""}, {"Pollutant", ""}, {"AQI", ""}, {"Category", ""}})
 	anyPending := false
 	prevDate := ""
+	airRows := make([][]string, 0, len(rows))
 	for _, f := range rows {
-		date := formatAQIDate(f.DateForecast)
+		date := formatAQIDate(f.Date)
 		day := date
 		if date == prevDate {
 			day = ""
@@ -48,17 +45,17 @@ func AirQuality(w weather.Forecast, a []air.Forecast) {
 		prevDate = date
 
 		aqi := "pending"
-		if f.AQI >= 0 {
-			aqi = fmt.Sprint(f.AQI)
+		if f.AQI != nil {
+			aqi = fmt.Sprint(*f.AQI)
 		} else {
 			anyPending = true
 		}
-		fmt.Fprintf(Table, "%s\t%s\t%s\t%s\n", day, f.ParameterName, aqi, AQICategory(f.Category.Name))
+		airRows = append(airRows, []string{day, f.Pollutant, aqi, AQICategory(f.Category)})
 	}
-	Table.Flush()
+	NewLayout([]Column{{Name: "Day"}, {Name: "Pollutant"}, {Name: "AQI"}, {Name: "Category"}}, airRows, r.Width).Write(r.Out)
 
 	if anyPending {
-		fmt.Println("\nNote: 'pending' AQI values are published later in the day.")
+		fmt.Fprintln(r.Out, "\nNote: 'pending' AQI values are published later in the day.")
 	}
 }
 
