@@ -11,7 +11,7 @@ import (
 // Summary prints a glance of a few lines: now, high and low, what to wear, air, and alerts.
 // It is meant for a tmux pane or login message; Insights has the full picture.
 func Summary(r *Renderer, w weather.Forecast, a []air.Forecast) {
-	current := GetCurrentHourlyData(r, w)
+	current := NewWindow(w, r.Now()).Current()
 	now := []string{FormatTemperatureString(r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)}
 	if current.Summary != "" {
 		now = append(now, current.Summary)

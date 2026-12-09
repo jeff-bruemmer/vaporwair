@@ -27,18 +27,6 @@ func conditionsSection(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	conditionFields(r, w, a)
 }
 
-// futureHours returns up to n hours that start after now. The hour in progress is
-// already covered by Current Conditions.
-func futureHours(r *Renderer, w weather.Forecast, n int) []weather.DataPoint {
-	now := float64(r.Now().Unix())
-	for i, h := range w.Hourly.Data {
-		if h.Time > now {
-			return r.LimitData(w.Hourly.Data[i:], n)
-		}
-	}
-	return nil
-}
-
 // InsightsReport provides today's forecast, what to wear, and next few hours.
 func InsightsReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	WeatherAlerts(r, w)
@@ -52,6 +40,6 @@ func InsightsReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	// Next few hours: the hourly report's table, without dewpoint and humidity
 	fmt.Fprintln(r.Out)
 	fmt.Fprintln(r.Out, r.Title("Next Few Hours"))
-	hoursTable(r, futureHours(r, w, DefaultMaxHours), false)
+	hoursTable(r, NewWindow(w, r.Now()).Upcoming(DefaultMaxHours), false)
 	fmt.Fprintln(r.Out)
 }

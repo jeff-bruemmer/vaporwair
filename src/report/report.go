@@ -84,7 +84,7 @@ func printHighLow(r *Renderer, f weather.Forecast) {
 // Pressure and visibility are left to the daily report.
 func conditionFields(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	daily := w.Daily.Data[0]
-	current := GetCurrentHourlyData(r, w)
+	current := NewWindow(w, r.Now()).Current()
 
 	FormatTemperatureWithFeelsLike(r.TW, "Temperature", r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)
 	printHighLow(r, w)

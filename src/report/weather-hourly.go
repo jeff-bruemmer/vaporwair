@@ -8,7 +8,7 @@ import (
 
 func WeatherHourly(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	fmt.Fprintln(r.Out, r.Title("Hourly Summary"))
-	hoursTable(r, r.LimitData(upcomingHours(w.Hourly.Data, r.Now()), DefaultHourlyLimit), true)
+	hoursTable(r, r.LimitData(NewWindow(w, r.Now()).FromCurrent(), DefaultHourlyLimit), true)
 }
 
 // hoursTable prints one row per hour. Insights' Next Few Hours and the hourly report share it,

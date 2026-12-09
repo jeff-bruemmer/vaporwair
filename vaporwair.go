@@ -336,8 +336,8 @@ func setupConfiguration() (storage.AppConfig, error) {
 	return appConfig, nil
 }
 
-// fetchForecasts retrieves weather and air quality forecasts for given coordinates.
-func fetchForecasts(coords geolocation.Coordinates, config storage.Config) (weather.Forecast, []air.Forecast, error) {
+// fetchForecasts retrieves weather and air quality forecasts for given coordinates at now.
+func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now time.Time) (weather.Forecast, []air.Forecast, error) {
 	type airResult struct {
 		forecast []air.Forecast
 		note     string // non-empty when AirNow failed; reported, not fatal
@@ -347,7 +347,7 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config) (weat
 	errChan := make(chan error, 2)
 
 	go func() {
-		forecast, err := weather.GetNOAAWeatherForecast(coords)
+		forecast, err := weather.GetNOAAWeatherForecast(coords, now)
 		if err != nil {
 			errChan <- err
 			return
@@ -707,7 +707,7 @@ func main() {
 	var wf weather.Forecast
 	var af []air.Forecast
 	if err == nil {
-		wf, af, err = fetchForecasts(coordinates, appConfig.Config)
+		wf, af, err = fetchForecasts(coordinates, appConfig.Config, t)
 	}
 	stopSpinner()
 	restoreInterrupt()
