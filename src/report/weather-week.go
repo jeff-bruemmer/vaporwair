@@ -2,15 +2,11 @@ package report
 
 import (
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
-
-// weekDayWidth is a long day name like "This Afternoon", for sizing the Conditions column.
-const weekDayWidth = len("This Afternoon")
 
 func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	fmt.Fprintln(r.Out, r.Title("Week Ahead"))
@@ -18,14 +14,13 @@ func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	showGust := anyGust(days)
 
 	// No humidity column: NOAA's daily periods don't include it.
-	cols := []column{{"Day", ""}, {"Low", temperatureUnit}, {"High", temperatureUnit}, {"Precip", percentUnit}, {"Wind", windSpeedUnit}}
+	cols := []Column{{Name: "Day"}, {Name: "Low", Unit: temperatureUnit}, {Name: "High", Unit: temperatureUnit}, {Name: "Precip", Unit: percentUnit}, {Name: "Wind", Unit: windSpeedUnit}}
 	if showGust {
-		cols = append(cols, column{"Gust", windSpeedUnit})
+		cols = append(cols, Column{Name: "Gust", Unit: windSpeedUnit})
 	}
-	fixed := tableFixedWidth(cols, weekDayWidth)
-	cols = append(cols, column{"Conditions", ""})
-	printTableHeader(r, cols)
+	cols = append(cols, Column{Name: "Conditions"})
 
+	rows := make([][]string, 0, len(days))
 	for _, day := range days {
 		// Period name (e.g., "Today", "Monday") is clearer than abbreviated weekday
 		dayLabel := day.PeriodName
@@ -37,55 +32,21 @@ func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
 		if !IsNightPeriod(day) {
 			high = fmt.Sprintf("%.0f", day.TemperatureMax)
 		}
-		fmt.Fprintf(r.Table, "%s\t%.0f\t%s\t%.0f\t%.0f %s\t",
+		row := []string{
 			dayLabel,
-			day.TemperatureMin,
+			fmt.Sprintf("%.0f", day.TemperatureMin),
 			high,
-			r.ToPercent(day.PrecipProbability),
-			day.WindSpeed,
-			DegreesToCardinal(day.WindBearing),
-		)
+			fmt.Sprintf("%.0f", r.ToPercent(day.PrecipProbability)),
+			fmt.Sprintf("%.0f %s", day.WindSpeed, DegreesToCardinal(day.WindBearing)),
+		}
 		if showGust {
-			fmt.Fprintf(r.Table, "%s\t", gustCell(day.WindGust))
+			row = append(row, gustCell(day.WindGust))
 		}
-		fmt.Fprintf(r.Table, "%s\n", r.Truncate(day.Summary, max(r.Width-fixed, 12)))
+		row = append(row, day.Summary)
+		rows = append(rows, row)
 	}
-	r.Table.Flush()
-}
 
-// column is one table column: its header and the unit shown beneath it.
-type column struct {
-	name, unit string
-}
-
-// printTableHeader writes the header row and, under it, the units row.
-// Tables without units (air quality, the outfit scale) get no units row.
-func printTableHeader(r *Renderer, cols []column) {
-	names := make([]string, len(cols))
-	units := make([]string, len(cols))
-	hasUnits := false
-	for i, c := range cols {
-		names[i], units[i] = c.name, c.unit
-		hasUnits = hasUnits || c.unit != ""
-	}
-	fmt.Fprintln(r.Table, strings.Join(names, "\t"))
-	if hasUnits {
-		fmt.Fprintln(r.Table, strings.Join(units, "\t"))
-	}
-}
-
-// tableFixedWidth estimates the width of cols as Table will lay them out, given the widest
-// first-column cell, so a trailing Conditions column can be truncated to what's left.
-func tableFixedWidth(cols []column, firstWidth int) int {
-	width := max(firstWidth, len(cols[0].name)) + padding
-	for _, c := range cols[1:] {
-		cell := max(len(c.name), len(c.unit), 3) // numbers are at most 3 wide ("-15", "100")
-		if c.name == "Wind" {
-			cell = max(cell, len("18 NNW")) // wind cells carry a direction
-		}
-		width += cell + padding
-	}
-	return width
+	NewLayout(cols, rows, r.Width).Write(r.Out)
 }
 
 // anyGust reports whether any data point has a gust, so an all-blank Gust column can be dropped.

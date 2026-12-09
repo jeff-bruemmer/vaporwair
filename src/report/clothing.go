@@ -244,7 +244,7 @@ func ClothingReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 
 	// Outfit tiers, with the recommended one marked
 	basis := int(r.Round(rec.Coldest))
-	printTableHeader(r, []column{{"  Feels like", ""}, {"Outfit", ""}})
+	rows := make([][]string, 0, len(OutfitLevels))
 	for _, level := range OutfitLevels {
 		indicator := "  "
 		if basis >= level.MinTemp && basis <= level.MaxTemp {
@@ -261,9 +261,9 @@ func ClothingReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 			tempRange = fmt.Sprintf("%d-%d%s", level.MinTemp, level.MaxTemp, temperatureUnit)
 		}
 
-		fmt.Fprintf(r.Table, "%s%s\t%s\n", indicator, tempRange, level.Outfit)
+		rows = append(rows, []string{indicator + tempRange, level.Outfit})
 	}
-	r.Table.Flush()
+	NewLayout([]Column{{Name: "  Feels like"}, {Name: "Outfit"}}, rows, r.Width).Write(r.Out)
 	fmt.Fprintln(r.Out)
 
 	if len(rec.Accessories) > 0 {

@@ -12,13 +12,12 @@ import (
 )
 
 // Renderer holds everything one report needs to write: where it goes, how wide it is,
-// whether it is styled, its two tabwriters, and its notion of now.
+// whether it is styled, its label/value tabwriter, and its notion of now.
 type Renderer struct {
 	Out   io.Writer
 	Width int
 	Color bool
 	TW    *tabwriter.Writer
-	Table *tabwriter.Writer
 	now   func() time.Time
 }
 
@@ -34,16 +33,13 @@ func NewRenderer(out io.Writer, width int, now func() time.Time, color bool) *Re
 		Width: min(width, MaxReportWidth),
 		Color: color,
 		TW:    tabwriter.NewWriter(out, minwidth, tabwidth, padding, padchar, flags),
-		Table: tabwriter.NewWriter(out, 0, tabwidth, padding, padchar, flags),
 		now:   now,
 	}
 }
 
-// Flush writes both tabwriters' buffered rows. TW comes first because it holds the
-// label/value lists that precede the tables in a report.
+// Flush writes the label/value tabwriter's buffered rows.
 func (r *Renderer) Flush() {
 	r.TW.Flush()
-	r.Table.Flush()
 }
 
 // Now is the renderer's notion of the current time.
@@ -96,30 +92,7 @@ func (r *Renderer) LimitData(d []weather.DataPoint, l int) []weather.DataPoint {
 // Width is measured in runes so multi-byte characters like ° count as one column.
 // Returns a slice of strings, one for each line.
 func (r *Renderer) WrapText(text string, width int) []string {
-	if utf8.RuneCountInString(text) <= width {
-		return []string{text}
-	}
-
-	words := strings.Fields(text)
-	var lines []string
-	var currentLine string
-
-	for _, word := range words {
-		if currentLine == "" {
-			currentLine = word
-		} else if utf8.RuneCountInString(currentLine)+1+utf8.RuneCountInString(word) <= width {
-			currentLine += " " + word
-		} else {
-			lines = append(lines, currentLine)
-			currentLine = word
-		}
-	}
-
-	if currentLine != "" {
-		lines = append(lines, currentLine)
-	}
-
-	return lines
+	return wrapText(text, width)
 }
 
 // Truncate shortens s to at most n runes, ending in "..." when cut.

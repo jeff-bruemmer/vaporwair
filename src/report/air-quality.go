@@ -36,9 +36,9 @@ func AirQuality(r *Renderer, w weather.Forecast, a []air.Forecast) {
 			cmp.Compare(strings.TrimSpace(x.DateForecast), strings.TrimSpace(y.DateForecast)),
 			cmp.Compare(x.ParameterName, y.ParameterName))
 	})
-	printTableHeader(r, []column{{"Day", ""}, {"Pollutant", ""}, {"AQI", ""}, {"Category", ""}})
 	anyPending := false
 	prevDate := ""
+	airRows := make([][]string, 0, len(rows))
 	for _, f := range rows {
 		date := formatAQIDate(f.DateForecast)
 		day := date
@@ -53,9 +53,9 @@ func AirQuality(r *Renderer, w weather.Forecast, a []air.Forecast) {
 		} else {
 			anyPending = true
 		}
-		fmt.Fprintf(r.Table, "%s\t%s\t%s\t%s\n", day, f.ParameterName, aqi, AQICategory(f.Category.Name))
+		airRows = append(airRows, []string{day, f.ParameterName, aqi, AQICategory(f.Category.Name)})
 	}
-	r.Table.Flush()
+	NewLayout([]Column{{Name: "Day"}, {Name: "Pollutant"}, {Name: "AQI"}, {Name: "Category"}}, airRows, r.Width).Write(r.Out)
 
 	if anyPending {
 		fmt.Fprintln(r.Out, "\nNote: 'pending' AQI values are published later in the day.")

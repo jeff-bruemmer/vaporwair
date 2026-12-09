@@ -8,7 +8,6 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
-	"unicode/utf8"
 	"unsafe"
 )
 
@@ -166,7 +165,8 @@ func WeatherAlerts(r *Renderer, f weather.Forecast) {
 
 		fmt.Fprintf(r.TW, "Alert:\t%s\n", alertHeadlineWithWindow(alert, now))
 		if what := alertWhat(r, alert.Description); what != "" {
-			fmt.Fprintf(r.TW, "What:\t%s\n", strings.Join(r.WrapText(what, alertWrapWidth(r, len("Details:"))), "\n\t"))
+			wrapWidth := max(r.Width-LabelWidth("Alert", "What", "Details"), 30)
+			fmt.Fprintf(r.TW, "What:\t%s\n", strings.Join(r.WrapText(what, wrapWidth), "\n\t"))
 		}
 	}
 	fmt.Fprintf(r.TW, "Details:\tvaporwair alerts\n")
@@ -188,11 +188,6 @@ func alertWhat(r *Renderer, desc string) string {
 	return r.Truncate(text, 160)
 }
 
-// alertWrapWidth is the room left for alert text after a label column labelWidth wide.
-func alertWrapWidth(r *Renderer, labelWidth int) int {
-	return max(r.Width-max(labelWidth+padding, minwidth), 30)
-}
-
 // printAlertSections writes an NWS alert description to r.TW as labeled sections
 // (What, Where, When, ...), or as one "Details" section when it has no such structure.
 // widestOther is the longest other label in the same flush, so wrapping accounts for it.
@@ -203,11 +198,11 @@ func printAlertSections(r *Renderer, desc, widestOther string) {
 	}
 
 	// Wrap to whatever is left after the label column tabwriter will produce.
-	labelWidth := len(widestOther)
+	labels := []string{widestOther}
 	for _, sec := range sections {
-		labelWidth = max(labelWidth, utf8.RuneCountInString(sec.Label)+1)
+		labels = append(labels, sec.Label)
 	}
-	wrapWidth := alertWrapWidth(r, labelWidth)
+	wrapWidth := max(r.Width-LabelWidth(labels...), 30)
 
 	for _, sec := range sections {
 		fmt.Fprintf(r.TW, "%s:\t%s\n", sec.Label, strings.Join(r.WrapText(sec.Text, wrapWidth), "\n\t"))

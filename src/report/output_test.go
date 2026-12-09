@@ -309,3 +309,18 @@ func TestInsightsAlertIsShort(t *testing.T) {
 		t.Errorf("alerts report lost the Where section:\n%s", full)
 	}
 }
+
+// A long conditions cell wraps under its column instead of being cut, and stays inside the report width.
+func TestWeekConditionsWrap(t *testing.T) {
+	w, a := fixtureForecast()
+	w.Daily.Data[0].Summary = strings.Repeat("Chance Rain And Snow Showers with Wind ", 4)
+	out := capture(t, func(r *Renderer) { WeatherWeek(r, w, a) })
+	for _, line := range strings.Split(out, "\n") {
+		if n := utf8.RuneCountInString(line); n > MaxReportWidth {
+			t.Errorf("week line is %d columns (> %d): %q", n, MaxReportWidth, line)
+		}
+	}
+	if got, want := strings.Join(strings.Fields(out), " "), strings.Join(strings.Fields(w.Daily.Data[0].Summary), " "); !strings.Contains(got, want) {
+		t.Errorf("week output cut the conditions instead of wrapping them:\n%s", out)
+	}
+}
