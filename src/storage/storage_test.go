@@ -95,11 +95,10 @@ func TestSaveForecastsRoundTrip(t *testing.T) {
 		{DateForecast: "2025-11-01", ParameterName: "PM2.5", AQI: 35, Category: air.Category{Number: 1, Name: "Good"}},
 	}
 
-	before := time.Now()
-	if err := SaveForecasts(a, coords, true, wf, af); err != nil {
+	savedAt := time.Date(2026, time.January, 2, 15, 0, 0, 0, time.UTC)
+	if err := SaveForecasts(a, coords, true, wf, af, savedAt); err != nil {
 		t.Fatal(err)
 	}
-	after := time.Now()
 
 	gotW, err := LoadSavedWeather(a.CacheFile(SavedWeatherFileName))
 	if err != nil {
@@ -124,8 +123,8 @@ func TestSaveForecastsRoundTrip(t *testing.T) {
 	if pc.Coordinates != coords || !pc.ByIP {
 		t.Errorf("call info = %+v, want %+v by IP", pc, coords)
 	}
-	if pc.Time.Before(before) || pc.Time.After(after) {
-		t.Errorf("call time %v, want between %v and %v", pc.Time, before, after)
+	if !pc.Time.Equal(savedAt) {
+		t.Errorf("call time %v, want the save time %v", pc.Time, savedAt)
 	}
 }
 
@@ -149,7 +148,7 @@ func TestFilePermissions(t *testing.T) {
 	}
 
 	a := AppConfig{CacheDir: dir}
-	if err := SaveForecasts(a, geolocation.Coordinates{}, false, weather.Forecast{}, nil); err != nil {
+	if err := SaveForecasts(a, geolocation.Coordinates{}, false, weather.Forecast{}, nil, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	fileInfo, err = os.Stat(a.CacheFile(SavedWeatherFileName))
@@ -327,7 +326,7 @@ func TestInitializeAppConfigMigratesLegacyDir(t *testing.T) {
 func TestSaveForecastsWritesCallInfoLast(t *testing.T) {
 	a := AppConfig{CacheDir: t.TempDir()}
 	coords := geolocation.Coordinates{Latitude: "44.47", Longitude: "-73.21", Zip: "05401"}
-	if err := SaveForecasts(a, coords, false, weather.Forecast{}, []air.Forecast{}); err != nil {
+	if err := SaveForecasts(a, coords, false, weather.Forecast{}, []air.Forecast{}, time.Now()); err != nil {
 		t.Fatal(err)
 	}
 	if pc, err := LoadCallInfo(a.CacheFile(SavedCallFileName)); err != nil || pc.Coordinates != coords {
@@ -342,7 +341,7 @@ func TestSaveForecastsWritesCallInfoLast(t *testing.T) {
 	if err := os.Rename(a.CacheFile(SavedAirFileName)+".blocker", a.CacheFile(SavedAirFileName)); err != nil {
 		t.Fatal(err)
 	}
-	if err := SaveForecasts(a, coords, false, weather.Forecast{}, []air.Forecast{}); err == nil {
+	if err := SaveForecasts(a, coords, false, weather.Forecast{}, []air.Forecast{}, time.Now()); err == nil {
 		t.Fatal("expected the air write to fail")
 	}
 	if _, err := LoadCallInfo(a.CacheFile(SavedCallFileName)); err == nil {
