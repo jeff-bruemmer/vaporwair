@@ -86,7 +86,7 @@ func InsightsData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]
 		"now":       nowJSON(r, w),
 		"today":     todayJSON(r, w),
 		"outfit":    outfitJSON(r, w, a),
-		"hours":     hoursJSON(r, futureHours(r, w, DefaultMaxHours)),
+		"hours":     hoursJSON(r, NewWindow(w, r.Now()).Upcoming(DefaultMaxHours)),
 		"alerts":    alertsJSON(w),
 		"aqi_today": aqiTodayJSON(a),
 	}
@@ -105,7 +105,7 @@ func SummaryData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]a
 
 // HourlyData is the hourly report's data for -json.
 func HourlyData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
-	return map[string]any{"hours": hoursJSON(r, r.LimitData(upcomingHours(w.Hourly.Data, r.Now()), DefaultHourlyLimit))}
+	return map[string]any{"hours": hoursJSON(r, r.LimitData(NewWindow(w, r.Now()).FromCurrent(), DefaultHourlyLimit))}
 }
 
 // DaysData is the week and daily reports' data for -json.
@@ -140,12 +140,12 @@ func ClothingData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]
 	rec := GetClothingRecommendation(r, w, a)
 	return map[string]any{
 		"outfit": outfitFrom(r, rec),
-		"hours":  hoursJSON(r, windowHours(r, w, rec.Until)),
+		"hours":  hoursJSON(r, NewWindow(w, r.Now()).Until(rec.Until)),
 	}
 }
 
 func nowJSON(r *Renderer, w weather.Forecast) HourJSON {
-	return hourJSON(r, GetCurrentHourlyData(r, w))
+	return hourJSON(r, NewWindow(w, r.Now()).Current())
 }
 
 // todayJSON is the first daily period, or nil when there is none.

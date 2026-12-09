@@ -47,23 +47,6 @@ func eveningForecast() weather.Forecast {
 	return w
 }
 
-func TestClothingWindowEnd(t *testing.T) {
-	tests := []struct {
-		now  time.Time
-		want time.Time
-	}{
-		{at(7, 0), at(19, 0)},                   // capped at ClothingHours
-		{at(14, 0), at(0, 0).AddDate(0, 0, 1)},  // ends at midnight
-		{at(19, 11), at(0, 0).AddDate(0, 0, 1)}, // evening: not tomorrow's pre-dawn
-		{at(23, 0), at(2, 0).AddDate(0, 0, 1)},  // late night: at least ClothingMinHours
-	}
-	for _, tt := range tests {
-		if got := clothingWindowEnd(tt.now); !got.Equal(tt.want) {
-			t.Errorf("clothingWindowEnd(%s) = %s, want %s", tt.now.Format("15:04"), got.Format("Mon 15:04"), tt.want.Format("Mon 15:04"))
-		}
-	}
-}
-
 // At 19:11 the outfit is for the evening, not for 06:00 tomorrow.
 func TestEveningClothingIgnoresPreDawnLow(t *testing.T) {
 	rec := GetClothingRecommendation(testRenderer(nil, at(19, 11)), eveningForecast(), nil)

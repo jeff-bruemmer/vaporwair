@@ -159,7 +159,7 @@ func TestConvertNOAAToForecast(t *testing.T) {
 		Longitude: "-75.1652",
 	}
 
-	forecast := ConvertNOAAToForecast(daily, hourly, coords)
+	forecast := ConvertNOAAToForecast(daily, hourly, coords, time.Now())
 
 	if forecast.Latitude != 39.9526 {
 		t.Errorf("Expected latitude 39.9526, got %f", forecast.Latitude)
@@ -239,7 +239,7 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 
 	t.Run("all requests answered", func(t *testing.T) {
 		fakeNOAA(t, "")
-		f, err := GetNOAAWeatherForecast(coords)
+		f, err := GetNOAAWeatherForecast(coords, time.Now())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -263,7 +263,7 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 	// Alerts are optional: the forecast still comes back, flagged so no alerts isn't read as none.
 	t.Run("alerts fail", func(t *testing.T) {
 		fakeNOAA(t, "/alerts/active")
-		f, err := GetNOAAWeatherForecast(coords)
+		f, err := GetNOAAWeatherForecast(coords, time.Now())
 		if err != nil {
 			t.Fatalf("a failed alerts request failed the forecast: %v", err)
 		}
@@ -274,7 +274,7 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 
 	t.Run("forecast fails", func(t *testing.T) {
 		fakeNOAA(t, "/gridpoints/BTV/1,2/forecast")
-		if _, err := GetNOAAWeatherForecast(coords); err == nil {
+		if _, err := GetNOAAWeatherForecast(coords, time.Now()); err == nil {
 			t.Error("want an error when the daily forecast fails")
 		}
 	})
@@ -382,7 +382,7 @@ func TestTonightHighFromHourly(t *testing.T) {
 		{StartTime: at(11), Temperature: 70}, // after tonight ends
 	}}}
 
-	f := ConvertNOAAToForecast(daily, hourly, geolocation.Coordinates{})
+	f := ConvertNOAAToForecast(daily, hourly, geolocation.Coordinates{}, now)
 
 	if got := f.Daily.Data[0].TemperatureMax; got != 61 {
 		t.Errorf("Expected tonight's high to be warmest remaining hour (61), got %f", got)

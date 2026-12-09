@@ -24,12 +24,6 @@ type ClothingRecommendation struct {
 	Until     time.Time
 }
 
-// ClothingHours caps how far ahead clothing recommendations look.
-const ClothingHours = 12
-
-// ClothingMinHours is the shortest window, so a late-night check still covers a few hours.
-const ClothingMinHours = 3
-
 // Note priorities: lower is more important. ClothingSummary shows only the first note,
 // so health and safety advice must sort ahead of comfort tips.
 const (
@@ -67,8 +61,10 @@ func GetClothingRecommendation(r *Renderer, f weather.Forecast, a []air.Forecast
 		rec.Notes = append(rec.Notes, Note{priority, fmt.Sprintf(format, args...)})
 	}
 
-	rec.Until = clothingWindowEnd(r.Now())
-	hours := windowHours(r, f, rec.Until)
+	win := NewWindow(f, r.Now())
+	rec.Until = win.ClothingEnd()
+	hours := win.Until(rec.Until)
+	current := win.Current()
 
 	// Dress for the coldest it will feel; warm-weather advice uses the warmest it gets.
 	// Feels-like already includes wind chill and heat index, so no separate tips for those.
@@ -110,14 +106,14 @@ func GetClothingRecommendation(r *Renderer, f weather.Forecast, a []air.Forecast
 	}
 
 	// Wind: the strongest sustained speed or gust in the window
-	if wind := windowWind(r, f, hours); wind >= 25 {
+	if wind := windowWind(hours, current); wind >= 25 {
 		addNote(notePriorityWind, "Very windy, up to %.0f %s - secure loose items", wind, windSpeedUnit)
 	} else if wind >= 15 {
 		addNote(notePriorityWind, "Breezy, up to %.0f %s", wind, windSpeedUnit)
 	}
 
 	// Humidity only changes fabric choice; its effect on temperature is already in feels-like.
-	if GetCurrentHourlyData(r, f).Humidity >= 0.7 && hot >= 75 {
+	if current.Humidity >= 0.7 && hot >= 75 {
 		addNote(notePriorityComfort, "Humid - choose moisture-wicking fabrics")
 	}
 
@@ -168,9 +164,9 @@ func windowPrecip(r *Renderer, f weather.Forecast, hours []weather.DataPoint) (f
 
 // windowWind returns the strongest sustained wind or gust in hours,
 // falling back to the current hour when there are no hours.
-func windowWind(r *Renderer, f weather.Forecast, hours []weather.DataPoint) float64 {
+func windowWind(hours []weather.DataPoint, current weather.DataPoint) float64 {
 	if len(hours) == 0 {
-		hours = []weather.DataPoint{GetCurrentHourlyData(r, f)}
+		hours = []weather.DataPoint{current}
 	}
 	wind := 0.0
 	for _, h := range hours {
@@ -233,8 +229,9 @@ func ClothingReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	fmt.Fprintln(r.Out, r.Title("What to Wair "+periodLabel(w)))
 	fmt.Fprintln(r.Out)
 
+	win := NewWindow(w, r.Now())
 	rec := GetClothingRecommendation(r, w, a)
-	current := GetCurrentHourlyData(r, w)
+	current := win.Current()
 	FormatTemperatureWithFeelsLike(r.TW, "Current", r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)
 	// Warmest is an actual temperature and Coldest a feels-like one, so label each.
 	coldest := fmt.Sprintf("feels as cold as %.0f%s", r.Round(rec.Coldest), temperatureUnit)
@@ -299,7 +296,7 @@ func ClothingReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	// Precipitation over the same hours as the outfit, so it explains any rain gear above
 	fmt.Fprintln(r.Out)
 	fmt.Fprintln(r.Out, r.Title("Precipitation"))
-	hours := windowHours(r, w, rec.Until)
+	hours := win.Until(rec.Until)
 	until := rec.Until.Format("15:04")
 	if prob, kind := windowPrecip(r, w, hours); prob > 0 {
 		fmt.Fprintf(r.TW, "Until %s:\t%.0f%% chance of %s\n", until, prob, kind)

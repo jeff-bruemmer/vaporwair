@@ -10,33 +10,6 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-// GetCurrentHourlyData finds the hour in progress, or failing that the nearest future hour.
-// If no current or future hourly data is available, it returns the Currently data point.
-func GetCurrentHourlyData(r *Renderer, w weather.Forecast) weather.DataPoint {
-	if len(w.Hourly.Data) == 0 {
-		return w.Currently
-	}
-
-	currentTime := float64(r.Now().Unix())
-	for _, hour := range w.Hourly.Data {
-		if hour.Time <= currentTime && currentTime < hour.Time+3600 {
-			return hour
-		}
-	}
-	current := w.Currently
-	minDiff := float64(999999999)
-
-	for _, hour := range w.Hourly.Data {
-		diff := hour.Time - currentTime
-		if diff >= 0 && diff < minDiff {
-			current = hour
-			minDiff = diff
-		}
-	}
-
-	return current
-}
-
 // CapitalizeFirst capitalizes the first letter of a string.
 // Handles special cases like "rain/snow" -> "Rain/Snow".
 func CapitalizeFirst(s string) string {
@@ -216,28 +189,6 @@ func AQICategory(name string) string {
 	return name
 }
 
-// clothingWindowEnd is when the hours you'd dress for end: midnight, so an evening
-// recommendation isn't driven by tomorrow's pre-dawn low. Late at night the window
-// still spans at least ClothingMinHours, and never more than ClothingHours.
-func clothingWindowEnd(now time.Time) time.Time {
-	midnight := time.Date(now.Year(), now.Month(), now.Day()+1, 0, 0, 0, 0, now.Location())
-	end := min(midnight.Unix(), now.Add(ClothingHours*time.Hour).Unix())
-	end = max(end, now.Add(ClothingMinHours*time.Hour).Unix())
-	return time.Unix(end, 0).In(now.Location())
-}
-
-// windowHours returns the hourly data points from the hour in progress up to end.
-func windowHours(r *Renderer, w weather.Forecast, end time.Time) []weather.DataPoint {
-	var hours []weather.DataPoint
-	for _, h := range upcomingHours(w.Hourly.Data, r.Now()) {
-		if h.Time >= float64(end.Unix()) {
-			break
-		}
-		hours = append(hours, h)
-	}
-	return hours
-}
-
 // FeelsLikeRange returns the coldest feels-like temperature (and the hour it occurs)
 // and the warmest actual temperature over hours. It falls back to the first daily
 // period's low and high, with a zero coldestAt, when hours is empty.
@@ -301,17 +252,6 @@ func FormatDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
-}
-
-// upcomingHours drops hours that have already ended; NOAA's hourly feed can lag by an hour or two.
-func upcomingHours(data []weather.DataPoint, now time.Time) []weather.DataPoint {
-	hourStart := float64(now.Add(-time.Hour).Unix())
-	for i, h := range data {
-		if h.Time > hourStart {
-			return data[i:]
-		}
-	}
-	return nil
 }
 
 // DropPast removes what a forecast has outlived by now: expired alerts, daily periods that
