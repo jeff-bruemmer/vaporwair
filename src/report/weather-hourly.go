@@ -29,7 +29,7 @@ func hoursTable(r *Renderer, hours []weather.DataPoint, detail bool) {
 	if detail {
 		cols = append(cols, Column{Name: "Humid", Unit: percentUnit})
 	}
-	cols = append(cols, Column{Name: "Wind", Unit: windSpeedUnit})
+	cols = append(cols, Column{Name: "Wind", Unit: windSpeedUnit, MinWidth: windCellWidth})
 	if showGust {
 		cols = append(cols, Column{Name: "Gust", Unit: windSpeedUnit})
 	}

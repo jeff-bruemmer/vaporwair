@@ -8,10 +8,15 @@ import (
 	"unicode/utf8"
 )
 
-// Column is one table column: its header and the unit shown beneath it.
+// windCellWidth reserves room for a wind cell with a three-letter direction, e.g. "18 NNW".
+const windCellWidth = len("18 NNW")
+
+// Column is one table column: its header and the unit shown beneath it. MinWidth
+// reserves room when the cell contents alone would let the trailing column run wide.
 type Column struct {
-	Name string
-	Unit string
+	Name     string
+	Unit     string
+	MinWidth int
 }
 
 // Layout is a table described as data. It measures the columns with the same cells
@@ -35,11 +40,12 @@ func NewLayout(cols []Column, rows [][]string, width int) *Layout {
 // The trailing cell is not padded, so it starts at this column.
 func (l *Layout) FixedWidth() int { return l.fixed }
 
-// WrapWidth is the room left for the trailing cell inside the report width.
-func (l *Layout) WrapWidth() int { return max(l.width-l.fixed, 1) }
+// TrailingWidth is the room left for the trailing cell, at least the minimum a
+// truncated cell needs to read.
+func (l *Layout) TrailingWidth() int { return max(l.width-l.fixed, 12) }
 
 // Write lays out the header, units row, and rows with the table tabwriter parameters,
-// wrapping the trailing cell under its own column.
+// truncating the trailing cell to the room left in the report width.
 func (l *Layout) Write(out io.Writer) {
 	if len(l.cols) == 0 {
 		return
@@ -63,30 +69,17 @@ func (l *Layout) Write(out io.Writer) {
 	tw.Flush()
 }
 
-// writeRow writes one row. A wrapped trailing cell continues under its own column,
-// with the cells before it left empty so the tabwriter keeps the alignment.
-func (l *Layout) writeRow(tw *tabwriter.Writer, cells []string, wrapLast bool) {
+// writeRow writes one row. A data row's trailing cell is shortened to the room left,
+// since the tabwriter does not pad or clip the last column.
+func (l *Layout) writeRow(tw *tabwriter.Writer, cells []string, last bool) {
 	cells = l.fit(cells)
-	last := len(cells) - 1
-	text := cells[last]
-	if wrapLast {
-		lines := wrapText(text, l.WrapWidth())
-		for i, line := range lines {
-			if i == 0 {
-				for _, cell := range cells[:last] {
-					fmt.Fprintf(tw, "%s\t", cell)
-				}
-			} else {
-				for range cells[:last] {
-					fmt.Fprint(tw, "\t")
-				}
-			}
-			fmt.Fprintln(tw, line)
-		}
-		return
+	lastCell := len(cells) - 1
+	text := cells[lastCell]
+	if last {
+		text = truncate(text, l.TrailingWidth())
 	}
 
-	for _, cell := range cells[:last] {
+	for _, cell := range cells[:lastCell] {
 		fmt.Fprintf(tw, "%s\t", cell)
 	}
 	fmt.Fprintln(tw, text)
@@ -111,7 +104,7 @@ func (l *Layout) fixedWidth() int {
 
 	width := 0
 	for col := range len(l.cols) - 1 {
-		widest := 0
+		widest := l.cols[col].MinWidth
 		for _, cells := range l.allRows() {
 			if col < len(cells) {
 				widest = max(widest, utf8.RuneCountInString(cells[col]))
@@ -140,40 +133,12 @@ func (l *Layout) allRows() [][]string {
 	return append(rows, l.rows...)
 }
 
-// LabelWidth is the label column of a label/value list rendered by TW: the widest
-// label with its colon, at least minwidth, plus padding.
+// LabelWidth is the label column of a label/value list: the widest label with its
+// colon plus padding, and never less than minwidth.
 func LabelWidth(labels ...string) int {
 	widest := 0
 	for _, label := range labels {
 		widest = max(widest, utf8.RuneCountInString(strings.TrimSuffix(label, ":"))+1)
 	}
-	return max(widest, minwidth) + padding
-}
-
-// wrapText wraps text to width at word boundaries, counted in runes. The renderer's
-// WrapText and a table's trailing cell share it.
-func wrapText(text string, width int) []string {
-	if utf8.RuneCountInString(text) <= width {
-		return []string{text}
-	}
-
-	words := strings.Fields(text)
-	var lines []string
-	var currentLine string
-
-	for _, word := range words {
-		if currentLine == "" {
-			currentLine = word
-		} else if utf8.RuneCountInString(currentLine)+1+utf8.RuneCountInString(word) <= width {
-			currentLine += " " + word
-		} else {
-			lines = append(lines, currentLine)
-			currentLine = word
-		}
-	}
-
-	if currentLine != "" {
-		lines = append(lines, currentLine)
-	}
-	return lines
+	return max(widest+padding, minwidth)
 }

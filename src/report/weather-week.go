@@ -8,13 +8,17 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
+// weekDayWidth reserves room for a long period name like "This Afternoon", so the
+// Conditions column is cut to a width that fits any day label.
+const weekDayWidth = len("This Afternoon")
+
 func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	fmt.Fprintln(r.Out, r.Title("Week Ahead"))
 	days := r.LimitData(w.Daily.Data, 7)
 	showGust := anyGust(days)
 
 	// No humidity column: NOAA's daily periods don't include it.
-	cols := []Column{{Name: "Day"}, {Name: "Low", Unit: temperatureUnit}, {Name: "High", Unit: temperatureUnit}, {Name: "Precip", Unit: percentUnit}, {Name: "Wind", Unit: windSpeedUnit}}
+	cols := []Column{{Name: "Day", MinWidth: weekDayWidth}, {Name: "Low", Unit: temperatureUnit}, {Name: "High", Unit: temperatureUnit}, {Name: "Precip", Unit: percentUnit}, {Name: "Wind", Unit: windSpeedUnit, MinWidth: windCellWidth}}
 	if showGust {
 		cols = append(cols, Column{Name: "Gust", Unit: windSpeedUnit})
 	}

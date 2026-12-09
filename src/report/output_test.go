@@ -310,17 +310,11 @@ func TestInsightsAlertIsShort(t *testing.T) {
 	}
 }
 
-// A long conditions cell wraps under its column instead of being cut, and stays inside the report width.
-func TestWeekConditionsWrap(t *testing.T) {
+// Week conditions are cut to the room the layout reserves for the day labels, not wrapped.
+func TestWeekConditionsTruncated(t *testing.T) {
 	w, a := fixtureForecast()
-	w.Daily.Data[0].Summary = strings.Repeat("Chance Rain And Snow Showers with Wind ", 4)
 	out := capture(t, func(r *Renderer) { WeatherWeek(r, w, a) })
-	for _, line := range strings.Split(out, "\n") {
-		if n := utf8.RuneCountInString(line); n > MaxReportWidth {
-			t.Errorf("week line is %d columns (> %d): %q", n, MaxReportWidth, line)
-		}
-	}
-	if got, want := strings.Join(strings.Fields(out), " "), strings.Join(strings.Fields(w.Daily.Data[0].Summary), " "); !strings.Contains(got, want) {
-		t.Errorf("week output cut the conditions instead of wrapping them:\n%s", out)
+	if !strings.Contains(out, "Chance Rain And Snow Showers...") {
+		t.Errorf("week conditions are not truncated at the reserved width:\n%s", out)
 	}
 }

@@ -92,11 +92,39 @@ func (r *Renderer) LimitData(d []weather.DataPoint, l int) []weather.DataPoint {
 // Width is measured in runes so multi-byte characters like ° count as one column.
 // Returns a slice of strings, one for each line.
 func (r *Renderer) WrapText(text string, width int) []string {
-	return wrapText(text, width)
+	if utf8.RuneCountInString(text) <= width {
+		return []string{text}
+	}
+
+	words := strings.Fields(text)
+	var lines []string
+	var currentLine string
+
+	for _, word := range words {
+		if currentLine == "" {
+			currentLine = word
+		} else if utf8.RuneCountInString(currentLine)+1+utf8.RuneCountInString(word) <= width {
+			currentLine += " " + word
+		} else {
+			lines = append(lines, currentLine)
+			currentLine = word
+		}
+	}
+
+	if currentLine != "" {
+		lines = append(lines, currentLine)
+	}
+
+	return lines
 }
 
 // Truncate shortens s to at most n runes, ending in "..." when cut.
 func (r *Renderer) Truncate(s string, n int) string {
+	return truncate(s, n)
+}
+
+// truncate shortens s to at most n runes, ending in "..." when cut.
+func truncate(s string, n int) string {
 	runes := []rune(s)
 	if len(runes) <= n {
 		return s

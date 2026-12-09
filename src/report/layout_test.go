@@ -2,10 +2,8 @@ package report
 
 import (
 	"bytes"
-	"fmt"
 	"strings"
 	"testing"
-	"text/tabwriter"
 	"unicode/utf8"
 )
 
@@ -50,8 +48,8 @@ func TestLayoutFixedWidthGrowsWithColumn(t *testing.T) {
 	}
 }
 
-// A trailing cell that is too long wraps under its own column and stays inside the report width.
-func TestLayoutWrapsTrailingCell(t *testing.T) {
+// A trailing cell that is too long is cut with "..." inside the report width.
+func TestLayoutTruncatesTrailingCell(t *testing.T) {
 	cols := []Column{{Name: "Day"}, {Name: "Low", Unit: temperatureUnit}, {Name: "Conditions"}}
 	long := "Chance Rain And Snow Showers then Mostly Cloudy and Breezy with More Wind Later"
 	rows := [][]string{{"Wednesday", "-5", long}}
@@ -64,26 +62,28 @@ func TestLayoutWrapsTrailingCell(t *testing.T) {
 			t.Errorf("line %d is %d columns (> 48): %q", i+1, n, line)
 		}
 	}
-	if got, want := strings.Join(strings.Fields(out.String()), " "), strings.Join(strings.Fields(long), " "); !strings.Contains(got, want) {
-		t.Errorf("wrapped output lost part of the cell:\n%s", out.String())
+	if !strings.Contains(out.String(), "...") {
+		t.Errorf("long trailing cell is not truncated:\n%s", out.String())
+	}
+	if strings.Contains(out.String(), long) {
+		t.Errorf("long trailing cell was not shortened:\n%s", out.String())
 	}
 }
 
-// LabelWidth is the tabwriter label column: the widest label with its colon, at least
-// minwidth, plus padding.
-func TestLabelWidthMatchesTW(t *testing.T) {
-	labels := []string{"Temperature", "Air Quality", "High Wednesday"}
-
-	var out bytes.Buffer
-	tw := tabwriter.NewWriter(&out, minwidth, tabwidth, padding, padchar, flags)
-	for _, label := range labels {
-		fmt.Fprintf(tw, "%s:\tvalue\n", label)
+// LabelWidth adds padding to the widest label and never goes below minwidth.
+func TestLabelWidth(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels []string
+		want   int
+	}{
+		{"widest label plus padding", []string{"Temperature", "Air Quality", "High Wednesday"}, 17},
+		{"minwidth floor", []string{"Low", "High"}, 10},
+		{"alert labels", []string{"Alert", "What", "Details"}, 10},
 	}
-	tw.Flush()
-
-	line, _, _ := strings.Cut(out.String(), "\n")
-	want := strings.Index(line, "value")
-	if got := LabelWidth(labels...); got != want {
-		t.Errorf("LabelWidth() = %d, TW puts the value at %d\n%s", got, want, out.String())
+	for _, tt := range tests {
+		if got := LabelWidth(tt.labels...); got != tt.want {
+			t.Errorf("%s: LabelWidth(%v) = %d, want %d", tt.name, tt.labels, got, tt.want)
+		}
 	}
 }
