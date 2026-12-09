@@ -15,6 +15,7 @@ import (
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
+	"github.com/jeff-bruemmer/vaporwair/src/report"
 	"github.com/jeff-bruemmer/vaporwair/src/storage"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
@@ -131,8 +132,10 @@ func TestPrintHeaderMarksOfflineCache(t *testing.T) {
 		{now.Add(-2 * time.Hour), true, false, "| cached 2h ago (offline)\n"},
 	}
 	for _, tt := range tests {
-		out := captureOutput(t, &os.Stdout, func() { PrintHeader(now, c, tt.cachedAt, tt.stale, tt.byIP) })
-		if !strings.Contains(out, tt.want) {
+		var buf bytes.Buffer
+		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
+		PrintHeader(r, now, c, tt.cachedAt, tt.stale, tt.byIP)
+		if out := buf.String(); !strings.Contains(out, tt.want) {
 			t.Errorf("PrintHeader = %q, want it to contain %q", out, tt.want)
 		}
 	}
@@ -359,7 +362,10 @@ func TestPrintJSON(t *testing.T) {
 	for _, spec := range reports {
 		setFlags(t, "", false, false)
 		selected, jsonOutput = spec, true
-		out := captureOutput(t, &os.Stdout, func() { render(now, c, now.Add(-time.Minute), false, w, nil) })
+		var buf bytes.Buffer
+		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
+		render(r, now, c, now.Add(-time.Minute), false, w, nil)
+		out := buf.String()
 
 		var got map[string]any
 		if err := json.Unmarshal([]byte(out), &got); err != nil {

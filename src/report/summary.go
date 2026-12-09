@@ -10,36 +10,36 @@ import (
 
 // Summary prints a glance of a few lines: now, high and low, what to wear, air, and alerts.
 // It is meant for a tmux pane or login message; Insights has the full picture.
-func Summary(w weather.Forecast, a []air.Forecast) {
-	current := GetCurrentHourlyData(w)
-	now := []string{FormatTemperatureString(Round(current.Temperature), Round(current.ApparentTemperature), temperatureUnit)}
+func Summary(r *Renderer, w weather.Forecast, a []air.Forecast) {
+	current := GetCurrentHourlyData(r, w)
+	now := []string{FormatTemperatureString(r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)}
 	if current.Summary != "" {
 		now = append(now, current.Summary)
 	}
 	now = append(now, "wind "+FormatWindString(current.WindSpeed, current.WindBearing, current.WindGust, windSpeedUnit, false))
-	fmt.Fprintf(TW, formatString, "Now", strings.Join(now, ", "))
-	printHighLow(TW, w)
+	fmt.Fprintf(r.TW, formatString, "Now", strings.Join(now, ", "))
+	printHighLow(r, w)
 
-	rec := GetClothingRecommendation(w, a)
-	fmt.Fprintf(TW, formatString, "Outfit", rec.Outfit)
+	rec := GetClothingRecommendation(r, w, a)
+	fmt.Fprintf(r.TW, formatString, "Outfit", rec.Outfit)
 	if len(rec.Notes) > 0 {
-		fmt.Fprintf(TW, formatString, "Tip", rec.Notes[0].Text)
+		fmt.Fprintf(r.TW, formatString, "Tip", rec.Notes[0].Text)
 	}
 
 	aqi, ok := airQualityLine(a)
 	if !ok {
 		aqi = airQualityStatus(a)
 	}
-	fmt.Fprintf(TW, formatString, "Air Quality", aqi)
+	fmt.Fprintf(r.TW, formatString, "Air Quality", aqi)
 
 	if len(w.Alerts) > 0 {
-		headline := alertHeadlineWithWindow(w.Alerts[0], clock())
+		headline := alertHeadlineWithWindow(w.Alerts[0], r.Now())
 		if more := len(w.Alerts) - 1; more > 0 {
 			headline += fmt.Sprintf(" (+%d more)", more)
 		}
-		fmt.Fprintf(TW, formatString, "Alert", headline)
+		fmt.Fprintf(r.TW, formatString, "Alert", headline)
 	} else if w.AlertsUnavailable {
-		fmt.Fprintf(TW, formatString, "Alert", "could not check (rerun with -refresh)")
+		fmt.Fprintf(r.TW, formatString, "Alert", "could not check (rerun with -refresh)")
 	}
-	TW.Flush()
+	r.TW.Flush()
 }

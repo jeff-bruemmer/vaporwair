@@ -11,44 +11,44 @@ import (
 
 // WeatherDaily displays comprehensive daily forecast with all available NOAA fields.
 // There is no overall summary on top: NOAA's is the first day's forecast, shown below.
-func WeatherDaily(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Daily Forecast"))
+func WeatherDaily(r *Renderer, w weather.Forecast, a []air.Forecast) {
+	fmt.Fprintln(r.Out, r.Title("Daily Forecast"))
 
-	data := LimitData(w.Daily.Data, 7)
+	data := r.LimitData(w.Daily.Data, 7)
 
 	// Collect every day's fields first, so all days share one label column.
 	// tabwriter sizes each flush separately, which made the columns shift from day to day.
 	days := make([][]LabeledText, len(data))
 	labelWidth := minwidth
 	for i, day := range data {
-		days[i] = dailyFields(day)
+		days[i] = dailyFields(r, day)
 		for _, f := range days[i] {
 			labelWidth = max(labelWidth, len(f.Label)+1+padding)
 		}
 	}
-	wrapWidth := max(ReportWidth-labelWidth, 30)
+	wrapWidth := max(r.Width-labelWidth, 30)
 	indent := strings.Repeat(" ", labelWidth)
 
 	for i, day := range data {
 		if i > 0 {
-			fmt.Println()
+			fmt.Fprintln(r.Out)
 		}
 
 		dayLabel := day.PeriodName
 		if dayLabel == "" {
 			dayLabel = time.Unix(int64(day.Time), 0).Format("Monday, Jan 2")
 		}
-		fmt.Println(Bold(dayLabel))
+		fmt.Fprintln(r.Out, r.Bold(dayLabel))
 
 		for _, f := range days[i] {
-			lines := WrapText(f.Text, wrapWidth)
-			fmt.Printf("%-*s%s\n", labelWidth, f.Label+":", strings.Join(lines, "\n"+indent))
+			lines := r.WrapText(f.Text, wrapWidth)
+			fmt.Fprintf(r.Out, "%-*s%s\n", labelWidth, f.Label+":", strings.Join(lines, "\n"+indent))
 		}
 	}
 }
 
 // dailyFields returns one day's labeled values, in display order.
-func dailyFields(day weather.DataPoint) []LabeledText {
+func dailyFields(r *Renderer, day weather.DataPoint) []LabeledText {
 	var fields []LabeledText
 	add := func(label, format string, args ...any) {
 		fields = append(fields, LabeledText{Label: label, Text: fmt.Sprintf(format, args...)})
@@ -65,7 +65,7 @@ func dailyFields(day weather.DataPoint) []LabeledText {
 	}
 
 	if day.PrecipProbability > 0 {
-		add(GetPrecipTypeOrDefault(day.PrecipType)+" Chance", "%.0f%s", ToPercent(day.PrecipProbability), percentUnit)
+		add(GetPrecipTypeOrDefault(day.PrecipType)+" Chance", "%.0f%s", r.ToPercent(day.PrecipProbability), percentUnit)
 	}
 
 	if day.WindSpeed > 0 {
@@ -73,7 +73,7 @@ func dailyFields(day weather.DataPoint) []LabeledText {
 	}
 
 	if day.Humidity > 0 {
-		add("Humidity", "%.0f%s", ToPercent(day.Humidity), percentUnit)
+		add("Humidity", "%.0f%s", r.ToPercent(day.Humidity), percentUnit)
 	}
 	// NOAA's daily periods usually omit dewpoint (stored as 0). A converted Celsius
 	// reading is essentially never exactly 0F, so 0 here means missing.
@@ -90,9 +90,9 @@ func dailyFields(day weather.DataPoint) []LabeledText {
 	}
 
 	if day.DetailedForecast != "" {
-		add("Forecast", "%s", AddPeriod(day.DetailedForecast))
+		add("Forecast", "%s", r.AddPeriod(day.DetailedForecast))
 	} else if day.Summary != "" {
-		add("Summary", "%s", AddPeriod(day.Summary))
+		add("Summary", "%s", r.AddPeriod(day.Summary))
 	}
 	return fields
 }

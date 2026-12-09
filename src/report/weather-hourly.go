@@ -6,15 +6,15 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-func WeatherHourly(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Hourly Summary"))
-	hoursTable(LimitData(upcomingHours(w.Hourly.Data), DefaultHourlyLimit), true)
+func WeatherHourly(r *Renderer, w weather.Forecast, a []air.Forecast) {
+	fmt.Fprintln(r.Out, r.Title("Hourly Summary"))
+	hoursTable(r, r.LimitData(upcomingHours(w.Hourly.Data, r.Now()), DefaultHourlyLimit), true)
 }
 
 // hoursTable prints one row per hour. Insights' Next Few Hours and the hourly report share it,
 // so both use the same columns in the same order; detail adds dewpoint and humidity.
 // Precip and Gust columns appear only when some hour has a value.
-func hoursTable(hours []weather.DataPoint, detail bool) {
+func hoursTable(r *Renderer, hours []weather.DataPoint, detail bool) {
 	showPrecip, showGust := anyPrecip(hours), anyGust(hours)
 
 	// Units live in the second header row so cells hold bare numbers and the table fits 80 columns.
@@ -34,34 +34,34 @@ func hoursTable(hours []weather.DataPoint, detail bool) {
 	}
 	fixed := tableFixedWidth(cols, len("00:00"))
 	cols = append(cols, column{"Conditions", ""})
-	printTableHeader(cols)
+	printTableHeader(r, cols)
 
 	// Leave conditions blank when unchanged from the row above, so changes stand out.
 	prevConditions := ""
 	for _, h := range hours {
-		conditions := Truncate(h.Summary, max(ReportWidth-fixed, 12))
+		conditions := r.Truncate(h.Summary, max(r.Width-fixed, 12))
 		if h.Summary == prevConditions {
 			conditions = ""
 		}
 		prevConditions = h.Summary
 
-		fmt.Fprintf(Table, "%s\t%.0f\t%.0f\t", FormatTime(h.Time), Round(h.Temperature), Round(h.ApparentTemperature))
+		fmt.Fprintf(r.Table, "%s\t%.0f\t%.0f\t", r.FormatTime(h.Time), r.Round(h.Temperature), r.Round(h.ApparentTemperature))
 		if detail {
-			fmt.Fprintf(Table, "%.0f\t", h.DewPoint)
+			fmt.Fprintf(r.Table, "%.0f\t", h.DewPoint)
 		}
 		if showPrecip {
-			fmt.Fprintf(Table, "%.0f\t", ToPercent(h.PrecipProbability))
+			fmt.Fprintf(r.Table, "%.0f\t", r.ToPercent(h.PrecipProbability))
 		}
 		if detail {
-			fmt.Fprintf(Table, "%.0f\t", ToPercent(h.Humidity))
+			fmt.Fprintf(r.Table, "%.0f\t", r.ToPercent(h.Humidity))
 		}
-		fmt.Fprintf(Table, "%.0f %s\t", h.WindSpeed, DegreesToCardinal(h.WindBearing))
+		fmt.Fprintf(r.Table, "%.0f %s\t", h.WindSpeed, DegreesToCardinal(h.WindBearing))
 		if showGust {
-			fmt.Fprintf(Table, "%s\t", gustCell(h.WindGust))
+			fmt.Fprintf(r.Table, "%s\t", gustCell(h.WindGust))
 		}
-		fmt.Fprintf(Table, "%s\n", conditions)
+		fmt.Fprintf(r.Table, "%s\n", conditions)
 	}
-	Table.Flush()
+	r.Table.Flush()
 }
 
 // anyPrecip reports whether any data point has a chance of precipitation,

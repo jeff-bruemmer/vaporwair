@@ -4,19 +4,13 @@ import (
 	"fmt"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
-	"math"
 	"os"
 	"strconv"
 	"strings"
 	"syscall"
-	"text/tabwriter"
-	"time"
 	"unicode/utf8"
 	"unsafe"
 )
-
-// Tabwriter configuration
-var output = os.Stdout
 
 const (
 	minwidth = 10
@@ -34,18 +28,8 @@ var pressureUnit = "inHg"
 var distanceUnit = "miles"
 var percentUnit = "%"
 
-// TW aligns label/value lists; minwidth keeps short labels from crowding their values.
-var TW = tabwriter.NewWriter(output, minwidth, tabwidth, padding, padchar, flags)
-
-// Table aligns multi-column tables. No minwidth, so narrow numeric columns stay narrow
-// and an hourly table fits in 80 columns.
-var Table = tabwriter.NewWriter(output, 0, tabwidth, padding, padchar, flags)
-
 // MaxReportWidth caps line length so reports stay readable on wide terminals.
 const MaxReportWidth = 80
-
-// ReportWidth is the width every section title and wrapped paragraph shares.
-var ReportWidth = min(GetTerminalWidth(), MaxReportWidth)
 
 // Format string for tabwriter label/value rows
 const formatString = "%s:\t%s\n" // e.g., "Currently: Mostly Cloudy"
@@ -76,99 +60,56 @@ func GetTerminalWidth() int {
 	return 80
 }
 
-// Title returns a bold section heading padded with "=" to ReportWidth.
-func Title(t string) string {
-	title := "== " + strings.ToUpper(t) + " "
-
-	// Calculate remaining space and fill with =
-	remaining := ReportWidth - utf8.RuneCountInString(title)
-	if remaining > 0 {
-		title += strings.Repeat("=", remaining)
-	} else {
-		title += "=="
-	}
-
-	return Bold(title)
-}
-
-// AddPeriod adds a period to the end of s if one is not present.
-func AddPeriod(s string) string {
-	if strings.HasSuffix(s, ".") {
-		return s
-	}
-	return s + "."
-}
-
-// Converts decimal to percent
-func ToPercent(f float64) float64 {
-	return f * 100
-}
-
-// Round rounds a float64 to the nearest integer value
-func Round(v float64) float64 {
-	return math.Round(v)
-}
-
-// Formats time
-func FormatTime(t float64) string {
-	return time.Unix(int64(t), 0).Format("15:04")
-}
-
-// LimitData returns at most the first l data points.
-func LimitData(d []weather.DataPoint, l int) []weather.DataPoint {
-	return d[:min(len(d), l)]
-}
-
 // printHighLow prints today's high and low. In the evening NOAA's first period is a night
 // with no daytime high (its "high" is just the warmest hour left tonight, about the current
 // temperature), so it prints tonight's low and tomorrow's high instead.
-func printHighLow(tw *tabwriter.Writer, f weather.Forecast) {
+func printHighLow(r *Renderer, f weather.Forecast) {
 	first := f.Daily.Data[0]
 	if !IsNightPeriod(first) {
-		fmt.Fprintf(tw, "High / Low:\t%.0f%s / %.0f%s\n", Round(first.TemperatureMax), temperatureUnit, Round(first.TemperatureMin), temperatureUnit)
+		fmt.Fprintf(r.TW, "High / Low:\t%.0f%s / %.0f%s\n", r.Round(first.TemperatureMax), temperatureUnit, r.Round(first.TemperatureMin), temperatureUnit)
 		return
 	}
-	fmt.Fprintf(tw, "Low %s:\t%.0f%s\n", first.PeriodName, Round(first.TemperatureMin), temperatureUnit)
+	fmt.Fprintf(r.TW, "Low %s:\t%.0f%s\n", first.PeriodName, r.Round(first.TemperatureMin), temperatureUnit)
 	if len(f.Daily.Data) > 1 {
 		next := f.Daily.Data[1]
 		label := next.PeriodName
 		if label == "" {
 			label = "Tomorrow"
 		}
-		fmt.Fprintf(tw, "High %s:\t%.0f%s\n", label, Round(next.TemperatureMax), temperatureUnit)
+		fmt.Fprintf(r.TW, "High %s:\t%.0f%s\n", label, r.Round(next.TemperatureMax), temperatureUnit)
 	}
 }
 
 // conditionFields prints Insights' current-conditions list: what you'd decide on now.
 // Pressure and visibility are left to the daily report.
-func conditionFields(tw *tabwriter.Writer, w weather.Forecast, a []air.Forecast) {
+func conditionFields(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	daily := w.Daily.Data[0]
-	current := GetCurrentHourlyData(w)
+	current := GetCurrentHourlyData(r, w)
 
-	FormatTemperatureWithFeelsLike(tw, "Temperature", Round(current.Temperature), Round(current.ApparentTemperature), temperatureUnit)
-	printHighLow(tw, w)
+	FormatTemperatureWithFeelsLike(r.TW, "Temperature", r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)
+	printHighLow(r, w)
 	if daily.TemperatureTrend != "" {
-		fmt.Fprintf(tw, formatString, "Temperature Trend", daily.TemperatureTrend)
+		fmt.Fprintf(r.TW, formatString, "Temperature Trend", daily.TemperatureTrend)
 	}
 
 	// A low chance is noise; Next Few Hours shows any chance hour by hour.
 	if daily.PrecipProbability >= PrecipSignificantThreshold {
-		fmt.Fprintf(tw, "%s Chance:\t%.0f%s\n",
+		fmt.Fprintf(r.TW, "%s Chance:\t%.0f%s\n",
 			GetPrecipTypeOrDefault(daily.PrecipType),
-			Round(ToPercent(daily.PrecipProbability)),
+			r.Round(r.ToPercent(daily.PrecipProbability)),
 			percentUnit)
 	}
 
-	fmt.Fprintf(tw, "Humidity:\t%.0f%s\n", ToPercent(current.Humidity), percentUnit)
+	fmt.Fprintf(r.TW, "Humidity:\t%.0f%s\n", r.ToPercent(current.Humidity), percentUnit)
 	if current.DewPoint != 0 { // 0 means NOAA sent no dewpoint; see WeatherDaily
-		fmt.Fprintf(tw, "Dewpoint:\t%.0f%s\n", current.DewPoint, temperatureUnit)
+		fmt.Fprintf(r.TW, "Dewpoint:\t%.0f%s\n", current.DewPoint, temperatureUnit)
 	}
 
 	windStr := FormatWindString(current.WindSpeed, current.WindBearing, current.WindGust, windSpeedUnit, true)
-	fmt.Fprintf(tw, "Wind:\t%s\n", windStr)
+	fmt.Fprintf(r.TW, "Wind:\t%s\n", windStr)
 
 	if aqi, ok := airQualityLine(a); ok {
-		fmt.Fprintf(tw, formatString, "Air Quality", aqi)
+		fmt.Fprintf(r.TW, formatString, "Air Quality", aqi)
 	}
 }
 
@@ -205,36 +146,36 @@ const alertsUnavailable = "Could not check for weather alerts; rerun with -refre
 // WeatherAlerts prints a short block for each active alert: the headline with when it
 // applies, and what it is. The alerts report has the full NWS text. With no alerts the
 // section is left out, unless the check failed, which would then read as none.
-func WeatherAlerts(f weather.Forecast) {
+func WeatherAlerts(r *Renderer, f weather.Forecast) {
 	if f.AlertsUnavailable {
-		fmt.Println(Title("Weather Alerts"))
-		fmt.Println(alertsUnavailable)
-		fmt.Println()
+		fmt.Fprintln(r.Out, r.Title("Weather Alerts"))
+		fmt.Fprintln(r.Out, alertsUnavailable)
+		fmt.Fprintln(r.Out)
 		return
 	}
 	if len(f.Alerts) == 0 {
 		return
 	}
 
-	fmt.Println(Title("Weather Alerts"))
-	now := clock()
+	fmt.Fprintln(r.Out, r.Title("Weather Alerts"))
+	now := r.Now()
 	for i, alert := range f.Alerts {
 		if i > 0 {
-			fmt.Fprintln(TW)
+			fmt.Fprintln(r.TW)
 		}
 
-		fmt.Fprintf(TW, "Alert:\t%s\n", alertHeadlineWithWindow(alert, now))
-		if what := alertWhat(alert.Description); what != "" {
-			fmt.Fprintf(TW, "What:\t%s\n", strings.Join(WrapText(what, alertWrapWidth(len("Details:"))), "\n\t"))
+		fmt.Fprintf(r.TW, "Alert:\t%s\n", alertHeadlineWithWindow(alert, now))
+		if what := alertWhat(r, alert.Description); what != "" {
+			fmt.Fprintf(r.TW, "What:\t%s\n", strings.Join(r.WrapText(what, alertWrapWidth(r, len("Details:"))), "\n\t"))
 		}
 	}
-	fmt.Fprintf(TW, "Details:\tvaporwair alerts\n")
-	TW.Flush()
-	fmt.Println()
+	fmt.Fprintf(r.TW, "Details:\tvaporwair alerts\n")
+	r.TW.Flush()
+	fmt.Fprintln(r.Out)
 }
 
 // alertWhat returns an alert's WHAT section, or failing that its first sentence.
-func alertWhat(desc string) string {
+func alertWhat(r *Renderer, desc string) string {
 	for _, sec := range ParseNWSDescription(desc) {
 		if sec.Label == "What" {
 			return sec.Text
@@ -244,18 +185,18 @@ func alertWhat(desc string) string {
 	if i := strings.Index(text, ". "); i >= 0 {
 		text = text[:i+1]
 	}
-	return Truncate(text, 160)
+	return r.Truncate(text, 160)
 }
 
 // alertWrapWidth is the room left for alert text after a label column labelWidth wide.
-func alertWrapWidth(labelWidth int) int {
-	return max(ReportWidth-max(labelWidth+padding, minwidth), 30)
+func alertWrapWidth(r *Renderer, labelWidth int) int {
+	return max(r.Width-max(labelWidth+padding, minwidth), 30)
 }
 
-// printAlertSections writes an NWS alert description to TW as labeled sections
+// printAlertSections writes an NWS alert description to r.TW as labeled sections
 // (What, Where, When, ...), or as one "Details" section when it has no such structure.
 // widestOther is the longest other label in the same flush, so wrapping accounts for it.
-func printAlertSections(desc, widestOther string) {
+func printAlertSections(r *Renderer, desc, widestOther string) {
 	sections := ParseNWSDescription(desc)
 	if len(sections) == 0 && desc != "" {
 		sections = []LabeledText{{Label: "Details", Text: strings.Join(strings.Fields(desc), " ")}}
@@ -266,9 +207,9 @@ func printAlertSections(desc, widestOther string) {
 	for _, sec := range sections {
 		labelWidth = max(labelWidth, utf8.RuneCountInString(sec.Label)+1)
 	}
-	wrapWidth := alertWrapWidth(labelWidth)
+	wrapWidth := alertWrapWidth(r, labelWidth)
 
 	for _, sec := range sections {
-		fmt.Fprintf(TW, "%s:\t%s\n", sec.Label, strings.Join(WrapText(sec.Text, wrapWidth), "\n\t"))
+		fmt.Fprintf(r.TW, "%s:\t%s\n", sec.Label, strings.Join(r.WrapText(sec.Text, wrapWidth), "\n\t"))
 	}
 }

@@ -67,7 +67,7 @@ func TestGetCurrentHourlyData(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := GetCurrentHourlyData(tt.forecast)
+			got := GetCurrentHourlyData(testRenderer(nil, time.Now()), tt.forecast)
 			if tt.wantFrom == "currently" {
 				if got.Temperature != tt.forecast.Currently.Temperature {
 					t.Errorf("GetCurrentHourlyData() = %v, want Currently with temp %v",
@@ -176,7 +176,7 @@ func TestParseNWSDescription(t *testing.T) {
 // TestWrapTextCountsRunes ensures multi-byte characters count as one column
 func TestWrapTextCountsRunes(t *testing.T) {
 	// 10 runes but 11 bytes because of the degree sign
-	if got := WrapText("High 55°F.", 10); len(got) != 1 {
+	if got := testRenderer(nil, time.Now()).WrapText("High 55°F.", 10); len(got) != 1 {
 		t.Errorf("WrapText() = %q, want a single line", got)
 	}
 }
