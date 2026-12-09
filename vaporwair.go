@@ -6,6 +6,7 @@ import (
 	"flag"
 	"fmt"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/cache"
 	"github.com/jeff-bruemmer/vaporwair/src/dialer"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/report"
@@ -97,11 +98,6 @@ func fatal(err error) {
 	os.Exit(1)
 }
 
-// isValid checks if cached forecast is still fresh (optimistic caching).
-func isValid(t time.Time, timeout float64) bool {
-	return time.Since(t).Minutes() < timeout
-}
-
 // startSpinner shows an ASCII spinner and label on stderr until stopSpinner is called.
 // It draws nothing when stderr isn't a terminal, so piped or redirected output stays clean.
 func startSpinner(label string) {
@@ -152,17 +148,12 @@ func exitOnInterrupt(stop func()) func() {
 	}
 }
 
-// locatedByIP is true when this run's location came from IP lookup rather than a zip code.
-// The header says so, since an IP can place you far from where you are.
-var locatedByIP bool
-
 // getIPGeoData retrieves geolocation data from IP address.
 func getIPGeoData() (geolocation.Coordinates, error) {
 	geoData, err := geolocation.GetGeoData(geolocation.IPAPIAddress)
 	if err != nil {
 		return geolocation.Coordinates{}, hintError{fmt.Errorf("locating by IP address: %w", err), "Try a zip code instead: vaporwair -zip CODE"}
 	}
-	locatedByIP = true
 	return geolocation.FormatCoordinates(geoData), nil
 }
 
@@ -180,33 +171,62 @@ func zipCoordinates(appConfig storage.AppConfig, zip string) (geolocation.Coordi
 	return geolocation.FormatCoordinates(geoData), nil
 }
 
-// GetCoordinates retrieves coordinates based on zip code flag, default zip, or IP address.
+// request is a run's resolved asks: the zip to serve, whether -current asks for an IP
+// location, whether -refresh skips a fresh cache, and whether a failed zip lookup may
+// fall back to the IP location.
+type request struct {
+	cache.Request
+	fallback bool
+}
+
+// resolveRequest reads the location and cache flags once and returns the request.
+// An empty Zip with ByIP false asks for the IP location, as no flag or default does.
+func resolveRequest(appConfig storage.AppConfig) request {
+	r := request{Request: cache.Request{Refresh: refresh}}
+	switch {
+	case useCurrentLocation:
+		r.ByIP = true
+	case zipCode != "":
+		r.Zip = zipCode
+	case appConfig.Config.DefaultZipCode != "":
+		r.Zip = appConfig.Config.DefaultZipCode
+		// A saved default may fall back to IP; one just given with -default may not.
+		r.fallback = defaultZip == ""
+	}
+	return r
+}
+
+// GetCoordinates retrieves coordinates for the resolved request. The bool reports whether
+// the coordinates came from an IP lookup rather than a zip code.
 // Priority: 1) -current flag (IP), 2) -zip flag, 3) default zip (-default or config), 4) IP geolocation
-func GetCoordinates(appConfig storage.AppConfig) (geolocation.Coordinates, error) {
-	if useCurrentLocation {
-		return getIPGeoData()
+func GetCoordinates(appConfig storage.AppConfig, req request) (geolocation.Coordinates, bool, error) {
+	if req.ByIP {
+		coords, err := getIPGeoData()
+		return coords, true, err
 	}
 
-	if zipCode != "" {
-		return zipCoordinates(appConfig, zipCode)
+	if req.Zip != "" {
+		return zipFromRequest(appConfig, req)
 	}
 
-	// A saved default that fails to look up falls back to IP. One just given with -default
-	// doesn't: it would be saved after a run that never used it.
-	if def := appConfig.Config.DefaultZipCode; def != "" {
-		coords, err := zipCoordinates(appConfig, def)
-		if err == nil || defaultZip != "" {
-			return coords, err
-		}
-		coords, ipErr := getIPGeoData()
-		if ipErr != nil {
-			return coords, err
-		}
-		notes = append(notes, fmt.Sprintf("Could not use default zip code %s (%v); used IP-based location", def, err))
-		return coords, nil
-	}
+	coords, err := getIPGeoData()
+	return coords, true, err
+}
 
-	return getIPGeoData()
+// zipFromRequest returns a zip code's coordinates. A saved default that fails to look up
+// falls back to IP. An explicit -zip or -default does not: a -default would be saved
+// after a run that never used it.
+func zipFromRequest(appConfig storage.AppConfig, req request) (geolocation.Coordinates, bool, error) {
+	coords, err := zipCoordinates(appConfig, req.Zip)
+	if err == nil || !req.fallback {
+		return coords, false, err
+	}
+	coords, ipErr := getIPGeoData()
+	if ipErr != nil {
+		return coords, false, err
+	}
+	notes = append(notes, fmt.Sprintf("Could not use default zip code %s (%v); used IP-based location", req.Zip, err))
+	return coords, true, nil
 }
 
 // printBanner prints the name banner that heads the usage text.
@@ -383,69 +403,27 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now t
 	}
 }
 
-// targetZip returns the zip code this run asks for: the -zip flag, else the default.
-// Empty means IP-based location (no default, or -current).
-func targetZip(appConfig storage.AppConfig) string {
-	if useCurrentLocation {
-		return ""
-	}
-	if zipCode != "" {
-		return zipCode
-	}
-	return appConfig.Config.DefaultZipCode
-}
-
-// staleCacheLimit is the oldest cache shown when fetching fails. Older than this,
-// most of the hourly forecast has already passed.
-const staleCacheLimit = 24 * time.Hour
-
-// loadCachedForecasts returns forecasts from the cache when they are fresh and for the
-// location this run asks for. -refresh and -current always bypass the cache; a zip
-// request only uses a cache saved for that same zip, and an IP-located run only one
-// that was itself located by IP.
-// With stale set (fetching failed), an expired cache up to staleCacheLimit old is accepted,
-// even after -refresh; -current still never uses it, since the cache may be for elsewhere.
-func loadCachedForecasts(appConfig storage.AppConfig, stale bool) (storage.APICallInfo, weather.Forecast, []air.Forecast, bool) {
-	var none storage.APICallInfo
-	if useCurrentLocation || (refresh && !stale) {
-		return none, weather.Forecast{}, nil, false
-	}
-
-	pc, err := storage.LoadCallInfo(appConfig.CacheFile(storage.SavedCallFileName))
-	if err != nil {
-		return none, weather.Forecast{}, nil, false
-	}
-	if fresh := isValid(pc.Time, appConfig.CacheTimeoutMinutes); !fresh && (!stale || time.Since(pc.Time) > staleCacheLimit) {
-		return none, weather.Forecast{}, nil, false
-	}
-	if zip := targetZip(appConfig); zip == "" && !pc.ByIP || zip != "" && (pc.ByIP || pc.Coordinates.Zip != zip) {
-		return none, weather.Forecast{}, nil, false
-	}
-
-	pwf, err := storage.LoadSavedWeather(appConfig.CacheFile(storage.SavedWeatherFileName))
-	if err != nil {
-		return none, weather.Forecast{}, nil, false
-	}
-
-	paf, err := storage.LoadSavedAir(appConfig.CacheFile(storage.SavedAirFileName))
-	if err != nil {
+// loadCachedForecasts returns the saved entry when the cache policy accepts it for the
+// request. allowStale is set when a fetch failed. A missing air forecast is reported as
+// a note while the rest of the entry is used.
+func loadCachedForecasts(p cache.Cache, req cache.Request, now time.Time, allowStale bool) (cache.Entry, bool) {
+	entry, ok, err := p.Lookup(req, now, allowStale)
+	if ok && errors.Is(err, cache.ErrNoAir) {
 		notes = append(notes, "Air quality unavailable (no cached air forecast)")
-		paf = []air.Forecast{}
 	}
-
-	return pc, pwf, paf, true
+	return entry, ok
 }
 
 // render prints the header, the selected report, and any notes; with -json, the report's
 // data instead of its text. A zero cachedAt means the forecast was just fetched; stale
 // marks an expired cache.
-func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
+func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast) {
 	wf, af = report.DropPast(wf, af, t)
 	m := report.Build(wf, af, r)
 	if jsonOutput {
-		printJSON(r, t, c, cachedAt, stale, m)
+		printJSON(r, t, c, cachedAt, stale, byIP, m)
 	} else {
-		PrintHeader(r, t, c, cachedAt, stale, locatedByIP)
+		PrintHeader(r, t, c, cachedAt, stale, byIP)
 		selected.run(r, m)
 	}
 	r.Flush()
@@ -463,7 +441,7 @@ type locationJSON struct {
 
 // printJSON prints the selected report's data with what the header would say:
 // where, when, and whether it came from the cache.
-func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, m report.Model) {
+func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, m report.Model) {
 	data := selected.data(m)
 	data["report"] = selected.name
 	data["generated_at"] = t.Format(time.RFC3339)
@@ -474,7 +452,7 @@ func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cache
 	data["offline"] = stale
 	lat, _ := strconv.ParseFloat(c.Latitude, 64)
 	lon, _ := strconv.ParseFloat(c.Longitude, 64)
-	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: locatedByIP}
+	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: byIP}
 
 	out, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
@@ -693,10 +671,13 @@ func main() {
 	savedDefault := appConfig.Config.DefaultZipCode
 	applyDefaultFlag(&appConfig)
 
+	req := resolveRequest(appConfig)
+	store := cache.DiskStore{AppConfig: appConfig}
+	policy := cache.Policy{Store: store}
+
 	// Serve from cache when it is fresh and for the requested location
-	if pc, wf, af, ok := loadCachedForecasts(appConfig, false); ok {
-		locatedByIP = pc.ByIP
-		render(r, t, pc.Coordinates, pc.Time, false, wf, af)
+	if entry, ok := loadCachedForecasts(policy, req.Request, t, false); ok {
+		render(r, t, entry.Call.Coordinates, entry.Call.Time, false, entry.Call.ByIP, entry.Weather, entry.Air)
 		saveDefaultZip(appConfig.ConfigFile(), savedDefault)
 		return
 	}
@@ -704,7 +685,7 @@ func main() {
 	// Cache miss or expired - fetch new forecasts
 	startSpinner("Fetching forecast...")
 	restoreInterrupt := exitOnInterrupt(stopSpinner)
-	coordinates, err := GetCoordinates(appConfig)
+	coordinates, byIP, err := GetCoordinates(appConfig, req)
 	var wf weather.Forecast
 	var af []air.Forecast
 	if err == nil {
@@ -714,18 +695,18 @@ func main() {
 	restoreInterrupt()
 	if err != nil {
 		// An older forecast beats no forecast; the header marks it offline.
-		if pc, wf, af, ok := loadCachedForecasts(appConfig, true); ok {
+		if entry, ok := loadCachedForecasts(policy, req.Request, t, true); ok {
 			notes = append(notes, fmt.Sprintf("Showing the last saved forecast: %v", err))
-			locatedByIP = pc.ByIP
-			render(r, t, pc.Coordinates, pc.Time, true, wf, af)
+			render(r, t, entry.Call.Coordinates, entry.Call.Time, true, entry.Call.ByIP, entry.Weather, entry.Air)
 			saveDefaultZip(appConfig.ConfigFile(), savedDefault)
 			return
 		}
 		fatal(err)
 	}
 
-	render(r, t, coordinates, time.Time{}, false, wf, af)
-	if err := storage.SaveForecasts(appConfig, coordinates, locatedByIP, wf, af); err != nil {
+	render(r, t, coordinates, time.Time{}, false, byIP, wf, af)
+	savedAt := time.Now()
+	if err := store.Save(cache.Entry{Call: storage.APICallInfo{Time: savedAt, Coordinates: coordinates, ByIP: byIP}, Weather: wf, Air: af}); err != nil {
 		fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
 	}
 	saveDefaultZip(appConfig.ConfigFile(), savedDefault)

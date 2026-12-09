@@ -219,10 +219,11 @@ func UpdateDefaultZipCode(path string, zipCode string) error {
 	return saveJSON(path, config, 0600)
 }
 
-// SaveForecasts caches both forecasts and the call info that vouches for them. The call
-// info is removed first and written last, so a save that fails or is interrupted midway
-// leaves no cache, rather than one that pairs a location with another place's forecast.
-func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast) error {
+// SaveForecasts caches both forecasts and the call info that vouches for them, stamped
+// with the call time. The call info is removed first and written last, so a save that
+// fails or is interrupted midway leaves no cache, rather than one that pairs a location
+// with another place's forecast.
+func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast, callTime time.Time) error {
 	callFile := a.CacheFile(SavedCallFileName)
 	if err := os.Remove(callFile); err != nil && !os.IsNotExist(err) {
 		return err
@@ -233,7 +234,7 @@ func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather
 	if err := saveJSON(a.CacheFile(SavedAirFileName), af, 0644); err != nil {
 		return err
 	}
-	return SaveCall(callFile, APICallInfo{Time: time.Now(), Coordinates: c, ByIP: byIP})
+	return SaveCall(callFile, APICallInfo{Time: callTime, Coordinates: c, ByIP: byIP})
 }
 
 // SaveCall saves info for future calls.
