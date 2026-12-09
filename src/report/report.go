@@ -2,8 +2,6 @@ package report
 
 import (
 	"fmt"
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"os"
 	"strconv"
 	"strings"
@@ -62,32 +60,41 @@ func GetTerminalWidth() int {
 // printHighLow prints today's high and low. In the evening NOAA's first period is a night
 // with no daytime high (its "high" is just the warmest hour left tonight, about the current
 // temperature), so it prints tonight's low and tomorrow's high instead.
-func printHighLow(r *Renderer, f weather.Forecast) {
-	first := f.Daily.Data[0]
-	if high, ok := first.DayHigh(); ok {
-		fmt.Fprintf(r.TW, "High / Low:\t%.0f%s / %.0f%s\n", r.Round(high), temperatureUnit, r.Round(first.DayLow()), temperatureUnit)
+func printHighLow(r *Renderer, m Model) {
+	if m.Today == nil {
 		return
 	}
-	fmt.Fprintf(r.TW, "Low %s:\t%.0f%s\n", first.PeriodName, r.Round(first.DayLow()), temperatureUnit)
-	if len(f.Daily.Data) > 1 {
-		next := f.Daily.Data[1]
-		label := next.PeriodName
+	first := *m.Today
+	if first.High != nil {
+		fmt.Fprintf(r.TW, "High / Low:\t%.0f%s / %.0f%s\n", *first.High, temperatureUnit, first.Low, temperatureUnit)
+		return
+	}
+	fmt.Fprintf(r.TW, "Low %s:\t%.0f%s\n", first.Point.PeriodName, first.Low, temperatureUnit)
+	if len(m.Days) > 1 {
+		next := m.Days[1]
+		label := next.Point.PeriodName
 		if label == "" {
 			label = "Tomorrow"
 		}
-		high, _ := next.DayHigh()
-		fmt.Fprintf(r.TW, "High %s:\t%.0f%s\n", label, r.Round(high), temperatureUnit)
+		high := 0.0
+		if next.High != nil {
+			high = *next.High
+		}
+		fmt.Fprintf(r.TW, "High %s:\t%.0f%s\n", label, high, temperatureUnit)
 	}
 }
 
 // conditionFields prints Insights' current-conditions list: what you'd decide on now.
 // Pressure and visibility are left to the daily report.
-func conditionFields(r *Renderer, w weather.Forecast, a []air.Forecast) {
-	daily := w.Daily.Data[0]
-	current := NewWindow(w, r.Now()).Current()
+func conditionFields(r *Renderer, m Model) {
+	if m.Today == nil {
+		return
+	}
+	daily := m.Today.Point
+	current := m.Current
 
-	FormatTemperatureWithFeelsLike(r.TW, "Temperature", r.Round(current.Temperature), r.Round(current.ApparentTemperature), temperatureUnit)
-	printHighLow(r, w)
+	FormatTemperatureWithFeelsLike(r.TW, "Temperature", current.TempF, current.FeelsLikeF, temperatureUnit)
+	printHighLow(r, m)
 	if daily.TemperatureTrend != "" {
 		fmt.Fprintf(r.TW, formatString, "Temperature Trend", daily.TemperatureTrend)
 	}
@@ -96,48 +103,30 @@ func conditionFields(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	if daily.PrecipProbability >= PrecipSignificantThreshold {
 		fmt.Fprintf(r.TW, "%s Chance:\t%.0f%s\n",
 			GetPrecipTypeOrDefault(daily.PrecipType),
-			r.Round(r.ToPercent(daily.PrecipProbability)),
+			m.Today.PrecipPct,
 			percentUnit)
 	}
 
-	fmt.Fprintf(r.TW, "Humidity:\t%.0f%s\n", r.ToPercent(current.Humidity), percentUnit)
-	if current.DewPoint != 0 { // 0 means NOAA sent no dewpoint; see WeatherDaily
-		fmt.Fprintf(r.TW, "Dewpoint:\t%.0f%s\n", current.DewPoint, temperatureUnit)
+	fmt.Fprintf(r.TW, "Humidity:\t%.0f%s\n", current.HumidityPct, percentUnit)
+	if current.DewpointF != nil {
+		fmt.Fprintf(r.TW, "Dewpoint:\t%.0f%s\n", *current.DewpointF, temperatureUnit)
 	}
 
-	windStr := FormatWindString(current.WindSpeed, current.WindBearing, current.WindGust, windSpeedUnit, true)
+	windStr := current.WindString(true)
 	fmt.Fprintf(r.TW, "Wind:\t%s\n", windStr)
 
-	if aqi, ok := airQualityLine(a); ok {
+	if aqi, ok := airQualityLine(m); ok {
 		fmt.Fprintf(r.TW, formatString, "Air Quality", aqi)
 	}
 }
 
 // airQualityLine formats today's highest AQI, e.g. "30 AQI (OZONE) - Good".
 // It reports false when there is no numeric forecast for today.
-func airQualityLine(a []air.Forecast) (string, bool) {
-	aqi, particle, category := GetHighestAQIForToday(a)
-	if aqi < 0 {
+func airQualityLine(m Model) (string, bool) {
+	if m.AQI == nil {
 		return "", false
 	}
-	return fmt.Sprintf("%d AQI (%s) - %s", aqi, particle, AQICategory(category)), true
-}
-
-// airQualityStatus explains a missing AQI: a category without a number yet, or no data.
-func airQualityStatus(a []air.Forecast) string {
-	if len(a) == 0 {
-		return "unavailable"
-	}
-	today := a[0].DateForecast
-	for _, measurement := range a {
-		if measurement.DateForecast != today {
-			break
-		}
-		if measurement.Category.Name != "" {
-			return AQICategory(measurement.Category.Name) + " (numeric forecast pending)"
-		}
-	}
-	return "forecast not yet available"
+	return fmt.Sprintf("%d AQI (%s) - %s", m.AQI.Value, m.AQI.Pollutant, AQICategory(m.AQI.Category)), true
 }
 
 // alertsUnavailable is what the alerts sections say when the alerts request failed.
@@ -146,20 +135,20 @@ const alertsUnavailable = "Could not check for weather alerts; rerun with -refre
 // WeatherAlerts prints a short block for each active alert: the headline with when it
 // applies, and what it is. The alerts report has the full NWS text. With no alerts the
 // section is left out, unless the check failed, which would then read as none.
-func WeatherAlerts(r *Renderer, f weather.Forecast) {
-	if f.AlertsUnavailable {
+func WeatherAlerts(r *Renderer, m Model) {
+	if m.AlertsUnavailable {
 		fmt.Fprintln(r.Out, r.Title("Weather Alerts"))
 		fmt.Fprintln(r.Out, alertsUnavailable)
 		fmt.Fprintln(r.Out)
 		return
 	}
-	if len(f.Alerts) == 0 {
+	if len(m.Alerts) == 0 {
 		return
 	}
 
 	fmt.Fprintln(r.Out, r.Title("Weather Alerts"))
-	now := r.Now()
-	for i, alert := range f.Alerts {
+	now := m.Now
+	for i, alert := range m.Alerts {
 		if i > 0 {
 			fmt.Fprintln(r.TW)
 		}

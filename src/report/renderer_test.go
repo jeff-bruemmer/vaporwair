@@ -22,8 +22,8 @@ func TestRenderersWriteIndependently(t *testing.T) {
 	r1 := testRenderer(&first, now)
 	r2 := testRenderer(&second, now)
 
-	InsightsReport(r1, w, a)
-	InsightsReport(r2, w, a)
+	InsightsReport(r1, Build(w, a, r1))
+	InsightsReport(r2, Build(w, a, r2))
 	r1.Flush()
 	r2.Flush()
 

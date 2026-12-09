@@ -4,17 +4,14 @@ import (
 	"fmt"
 	"strings"
 	"time"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
 // WeatherDaily displays comprehensive daily forecast with all available NOAA fields.
 // There is no overall summary on top: NOAA's is the first day's forecast, shown below.
-func WeatherDaily(r *Renderer, w weather.Forecast, a []air.Forecast) {
+func WeatherDaily(r *Renderer, m Model) {
 	fmt.Fprintln(r.Out, r.Title("Daily Forecast"))
 
-	data := r.LimitData(w.Daily.Data, 7)
+	data := m.Days
 
 	// Collect every day's fields first, so all days share one label column.
 	// tabwriter sizes each flush separately, which made the columns shift from day to day.
@@ -35,9 +32,9 @@ func WeatherDaily(r *Renderer, w weather.Forecast, a []air.Forecast) {
 			fmt.Fprintln(r.Out)
 		}
 
-		dayLabel := day.PeriodName
+		dayLabel := day.Point.PeriodName
 		if dayLabel == "" {
-			dayLabel = time.Unix(int64(day.Time), 0).Format("Monday, Jan 2")
+			dayLabel = time.Unix(int64(day.Point.Time), 0).Format("Monday, Jan 2")
 		}
 		fmt.Fprintln(r.Out, r.Bold(dayLabel))
 
@@ -49,7 +46,7 @@ func WeatherDaily(r *Renderer, w weather.Forecast, a []air.Forecast) {
 }
 
 // dailyFields returns one day's labeled values, in display order.
-func dailyFields(r *Renderer, day weather.DataPoint) []LabeledText {
+func dailyFields(r *Renderer, day Day) []LabeledText {
 	var fields []LabeledText
 	add := func(label, format string, args ...any) {
 		fields = append(fields, LabeledText{Label: label, Text: fmt.Sprintf(format, args...)})
@@ -57,43 +54,43 @@ func dailyFields(r *Renderer, day weather.DataPoint) []LabeledText {
 
 	// Temperature information (0F and below are real readings, so no "> 0" guards).
 	// A night period has no daytime high; NOAA's value is just the warmest hour left.
-	if high, ok := day.DayHigh(); ok {
-		add("High", "%.0f%s", high, temperatureUnit)
+	if day.High != nil {
+		add("High", "%.0f%s", *day.High, temperatureUnit)
 	}
-	add("Low", "%.0f%s", day.DayLow(), temperatureUnit)
-	if day.TemperatureTrend != "" {
-		add("Temperature Trend", "%s", day.TemperatureTrend)
-	}
-
-	if day.PrecipProbability > 0 {
-		add(GetPrecipTypeOrDefault(day.PrecipType)+" Chance", "%.0f%s", r.ToPercent(day.PrecipProbability), percentUnit)
+	add("Low", "%.0f%s", day.Low, temperatureUnit)
+	if day.Point.TemperatureTrend != "" {
+		add("Temperature Trend", "%s", day.Point.TemperatureTrend)
 	}
 
-	if day.WindSpeed > 0 {
-		add("Wind", "%s", FormatWindString(day.WindSpeed, day.WindBearing, day.WindGust, windSpeedUnit, true))
+	if day.Point.PrecipProbability > 0 {
+		add(GetPrecipTypeOrDefault(day.Point.PrecipType)+" Chance", "%.0f%s", day.PrecipPct, percentUnit)
 	}
 
-	if day.Humidity > 0 {
-		add("Humidity", "%.0f%s", r.ToPercent(day.Humidity), percentUnit)
+	if day.Point.WindSpeed > 0 {
+		add("Wind", "%s", day.WindString(true))
+	}
+
+	if day.Point.Humidity > 0 {
+		add("Humidity", "%.0f%s", day.HumidityPct, percentUnit)
 	}
 	// NOAA's daily periods usually omit dewpoint (stored as 0). A converted Celsius
 	// reading is essentially never exactly 0F, so 0 here means missing.
-	if day.DewPoint != 0 {
-		add("Dewpoint", "%.0f%s", day.DewPoint, temperatureUnit)
+	if day.DewpointF != nil {
+		add("Dewpoint", "%.0f%s", *day.DewpointF, temperatureUnit)
 	}
 
 	// Pressure and visibility come from a live observation, so only today has them
-	if day.Pressure > 0 {
-		add("Pressure", "%.2f %s", day.Pressure, pressureUnit)
+	if day.PressureInHg != nil {
+		add("Pressure", "%.2f %s", *day.PressureInHg, pressureUnit)
 	}
-	if day.Visibility > 0 {
-		add("Visibility", "%.0f %s", day.Visibility, distanceUnit)
+	if day.VisibilityMi != nil {
+		add("Visibility", "%.0f %s", *day.VisibilityMi, distanceUnit)
 	}
 
-	if day.DetailedForecast != "" {
-		add("Forecast", "%s", r.AddPeriod(day.DetailedForecast))
-	} else if day.Summary != "" {
-		add("Summary", "%s", r.AddPeriod(day.Summary))
+	if day.Point.DetailedForecast != "" {
+		add("Forecast", "%s", r.AddPeriod(day.Point.DetailedForecast))
+	} else if day.Point.Summary != "" {
+		add("Summary", "%s", r.AddPeriod(day.Point.Summary))
 	}
 	return fields
 }

@@ -112,7 +112,7 @@ func TestNoDoubleCountedFeelsLikeTips(t *testing.T) {
 
 // After dark, Insights shows tonight's low and tomorrow's high, not a "high" for tonight.
 func TestInsightsHighLowAtNight(t *testing.T) {
-	out := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, eveningForecast(), nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, Build(eveningForecast(), nil, r)) })
 	for _, want := range []string{"Low Tonight:", "37F", "High Wednesday:", "61F"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("insights missing %q:\n%s", want, out)
@@ -126,7 +126,7 @@ func TestInsightsHighLowAtNight(t *testing.T) {
 func TestInsightsHighLowByDay(t *testing.T) {
 	w := eveningForecast()
 	w.Daily.Data[0].PeriodName = "This Afternoon"
-	out := captureAt(t, at(14, 0), func(r *Renderer) { InsightsReport(r, w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { InsightsReport(r, Build(w, nil, r)) })
 	if !strings.Contains(out, "High / Low:") {
 		t.Errorf("daytime insights missing High / Low:\n%s", out)
 	}
@@ -135,11 +135,11 @@ func TestInsightsHighLowByDay(t *testing.T) {
 // A night period has no daytime high, so week and daily don't show one for it.
 func TestNoHighForNightPeriod(t *testing.T) {
 	w := eveningForecast()
-	week := captureAt(t, at(19, 11), func(r *Renderer) { WeatherWeek(r, w, nil) })
+	week := captureAt(t, at(19, 11), func(r *Renderer) { WeatherWeek(r, Build(w, nil, r)) })
 	if !strings.Contains(week, "Tonight    37   -") {
 		t.Errorf("week shows a high for Tonight:\n%s", week)
 	}
-	daily := captureAt(t, at(19, 11), func(r *Renderer) { WeatherDaily(r, w, nil) })
+	daily := captureAt(t, at(19, 11), func(r *Renderer) { WeatherDaily(r, Build(w, nil, r)) })
 	tonight, _, _ := strings.Cut(daily, "Wednesday")
 	if strings.Contains(tonight, "High:") || !strings.Contains(daily, "High:") {
 		t.Errorf("daily should show High for Wednesday only:\n%s", daily)
@@ -148,7 +148,7 @@ func TestNoHighForNightPeriod(t *testing.T) {
 
 // The clothing range labels the warmest actual and coldest feels-like temperatures separately.
 func TestClothingRangeLabels(t *testing.T) {
-	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, eveningForecast(), nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, Build(eveningForecast(), nil, r)) })
 	if !strings.Contains(out, "Until 00:00:  up to 54F, feels as cold as 42F at 23:00") {
 		t.Errorf("unexpected clothing range:\n%s", out)
 	}
@@ -163,7 +163,7 @@ func TestOutfitMatchesShownTemperature(t *testing.T) {
 	if got := GetClothingRecommendation(testRenderer(nil, at(19, 11)), w, nil).Outfit; got != OutfitDescWarmLayers {
 		t.Errorf("outfit = %q, want %q", got, OutfitDescWarmLayers)
 	}
-	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, w, nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { ClothingReport(r, Build(w, nil, r)) })
 	if !strings.Contains(out, "feels as cold as 45F") || !strings.Contains(out, "> 45-54F") {
 		t.Errorf("shown temperature and marked row disagree:\n%s", out)
 	}
@@ -197,11 +197,11 @@ func TestAlertsReportBeforeOnset(t *testing.T) {
 		Time:        float64(at(0, 0).AddDate(0, 0, 1).Unix()),
 		Expires:     float64(at(5, 0).AddDate(0, 0, 1).Unix()),
 	}}
-	out := captureAt(t, at(19, 11), func(r *Renderer) { WeatherAlertsReport(r, w, nil) })
+	out := captureAt(t, at(19, 11), func(r *Renderer) { WeatherAlertsReport(r, Build(w, nil, r)) })
 	if !strings.Contains(out, "Starts In:") || strings.Contains(out, "Time Remaining:") {
 		t.Errorf("alert before onset should show Starts In, not Time Remaining:\n%s", out)
 	}
-	insights := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, w, nil) })
+	insights := captureAt(t, at(19, 11), func(r *Renderer) { InsightsReport(r, Build(w, nil, r)) })
 	if !strings.Contains(insights, "starts in 4h") {
 		t.Errorf("insights alert headline should say when it starts:\n%s", insights)
 	}
@@ -211,8 +211,8 @@ func TestAlertsReportBeforeOnset(t *testing.T) {
 func TestReportsWhenAlertsUnavailable(t *testing.T) {
 	w := eveningForecast()
 	w.Alerts, w.AlertsUnavailable = nil, true
-	for name, run := range map[string]func(*Renderer, weather.Forecast, []air.Forecast){"alerts": WeatherAlertsReport, "insights": InsightsReport, "summary": Summary} {
-		out := captureAt(t, at(19, 11), func(r *Renderer) { run(r, w, nil) })
+	for name, run := range map[string]func(*Renderer, Model){"alerts": WeatherAlertsReport, "insights": InsightsReport, "summary": Summary} {
+		out := captureAt(t, at(19, 11), func(r *Renderer) { run(r, Build(w, nil, r)) })
 		if !strings.Contains(strings.ToLower(out), "could not check") || strings.Contains(out, "No active") {
 			t.Errorf("%s report should say the alerts check failed, not that there are none:\n%s", name, out)
 		}
@@ -238,7 +238,7 @@ func TestClothingPrecipMatchesWindow(t *testing.T) {
 	}
 	w.Daily.Data[0].PeriodName = "This Afternoon"
 	w.Daily.Data[0].PrecipProbability = 0
-	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, Build(w, nil, r)) })
 	if !strings.Contains(out, "Umbrella") || !strings.Contains(out, "80% chance of rain") || strings.Contains(out, "No precipitation expected") {
 		t.Errorf("umbrella advice without the rain that explains it:\n%s", out)
 	}
@@ -253,7 +253,7 @@ func TestClothingPrecipTipNotRepeated(t *testing.T) {
 		w.Hourly.Data[i].PrecipProbability, w.Hourly.Data[i].PrecipType = 0.75, "mix"
 	}
 	w.Daily.Data[0].PeriodName = "This Afternoon"
-	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, w, nil) })
+	out := captureAt(t, at(14, 0), func(r *Renderer) { ClothingReport(r, Build(w, nil, r)) })
 	if n := strings.Count(out, "75% chance of mix"); n != 1 {
 		t.Errorf("precipitation chance appears %d times, want once:\n%s", n, out)
 	}

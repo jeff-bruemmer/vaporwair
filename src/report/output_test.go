@@ -87,8 +87,8 @@ func captureAt(t *testing.T, now time.Time, run func(*Renderer)) string {
 	return buf.String()
 }
 
-func allReports() map[string]func(*Renderer, weather.Forecast, []air.Forecast) {
-	return map[string]func(*Renderer, weather.Forecast, []air.Forecast){
+func allReports() map[string]func(*Renderer, Model) {
+	return map[string]func(*Renderer, Model){
 		"hourly":   WeatherHourly,
 		"daily":    WeatherDaily,
 		"week":     WeatherWeek,
@@ -104,7 +104,7 @@ func allReports() map[string]func(*Renderer, weather.Forecast, []air.Forecast) {
 func TestReportsAreASCII(t *testing.T) {
 	w, a := fixtureForecast()
 	for name, report := range allReports() {
-		out := capture(t, func(r *Renderer) { report(r, w, a) })
+		out := capture(t, func(r *Renderer) { report(r, Build(w, a, r)) })
 		if out == "" {
 			t.Errorf("%s: no output", name)
 		}
@@ -123,7 +123,7 @@ func TestReportsAreASCII(t *testing.T) {
 func TestTablesFit80Columns(t *testing.T) {
 	w, a := fixtureForecast()
 	for _, name := range []string{"hourly", "week", "daily", "air"} {
-		out := capture(t, func(r *Renderer) { allReports()[name](r, w, a) })
+		out := capture(t, func(r *Renderer) { allReports()[name](r, Build(w, a, r)) })
 		for _, line := range strings.Split(out, "\n") {
 			if n := utf8.RuneCountInString(line); n > MaxReportWidth {
 				t.Errorf("%s: line is %d columns (> %d): %q", name, n, MaxReportWidth, line)
@@ -135,13 +135,13 @@ func TestTablesFit80Columns(t *testing.T) {
 // Zero and sub-zero readings are real values and must be shown.
 func TestSubZeroValuesShown(t *testing.T) {
 	w, a := fixtureForecast()
-	daily := capture(t, func(r *Renderer) { WeatherDaily(r, w, a) })
+	daily := capture(t, func(r *Renderer) { WeatherDaily(r, Build(w, a, r)) })
 	for _, want := range []string{"-5F", "-8F"} {
 		if !strings.Contains(daily, want) {
 			t.Errorf("daily report missing %q:\n%s", want, daily)
 		}
 	}
-	insights := capture(t, func(r *Renderer) { InsightsReport(r, w, a) })
+	insights := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) })
 	if !strings.Contains(insights, "Dewpoint:") {
 		t.Errorf("insights report hides sub-zero dewpoint:\n%s", insights)
 	}
@@ -172,7 +172,7 @@ func TestClothingUsesColdestFeelsLike(t *testing.T) {
 func TestGustColumnOnlyWithGusts(t *testing.T) {
 	w, a := fixtureForecast()
 	for _, name := range []string{"hourly", "week"} {
-		if out := capture(t, func(r *Renderer) { allReports()[name](r, w, a) }); !strings.Contains(out, "Gust") {
+		if out := capture(t, func(r *Renderer) { allReports()[name](r, Build(w, a, r)) }); !strings.Contains(out, "Gust") {
 			t.Errorf("%s: fixture has gusts but no Gust column:\n%s", name, out)
 		}
 	}
@@ -183,7 +183,7 @@ func TestGustColumnOnlyWithGusts(t *testing.T) {
 		w.Daily.Data[i].WindGust = 0
 	}
 	for _, name := range []string{"hourly", "week"} {
-		if out := capture(t, func(r *Renderer) { allReports()[name](r, w, a) }); strings.Contains(out, "Gust") {
+		if out := capture(t, func(r *Renderer) { allReports()[name](r, Build(w, a, r)) }); strings.Contains(out, "Gust") {
 			t.Errorf("%s: no gusts but a Gust column:\n%s", name, out)
 		}
 	}
@@ -191,7 +191,7 @@ func TestGustColumnOnlyWithGusts(t *testing.T) {
 
 func TestHourlyHasConditions(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { WeatherHourly(r, w, a) })
+	out := capture(t, func(r *Renderer) { WeatherHourly(r, Build(w, a, r)) })
 	if !strings.Contains(out, "Conditions") || strings.Count(out, "Chance Light Snow") != 1 {
 		t.Errorf("want a Conditions column showing an unchanged summary once:\n%s", out)
 	}
@@ -202,7 +202,7 @@ func TestDailyAlignedWithoutRepeats(t *testing.T) {
 	w, a := fixtureForecast()
 	w.Daily.Data[0].DetailedForecast = "Snow likely, mainly after 1pm. High near 12. Wind chill values as low as -15."
 	w.Daily.Data[3].PrecipType = "" // a longer "Precipitation Chance" label on one day
-	out := capture(t, func(r *Renderer) { WeatherDaily(r, w, a) })
+	out := capture(t, func(r *Renderer) { WeatherDaily(r, Build(w, a, r)) })
 	if n := strings.Count(out, "Snow likely, mainly after 1pm"); n != 1 {
 		t.Errorf("first day's forecast appears %d times:\n%s", n, out)
 	}
@@ -224,7 +224,7 @@ func TestDailyAlignedWithoutRepeats(t *testing.T) {
 // Insights uses the standard labels and leaves pressure and visibility to the daily report.
 func TestInsightsLabels(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { InsightsReport(r, w, a) })
+	out := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) })
 	for _, want := range []string{"Temperature:", "Wind:", "Snow Chance:", "Air Quality:  ", "155 AQI (PM2.5) - Unhealthy !"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("insights missing %q:\n%s", want, out)
@@ -241,7 +241,7 @@ func TestInsightsLabels(t *testing.T) {
 func TestInsightsHidesLowPrecipChance(t *testing.T) {
 	w, a := fixtureForecast()
 	w.Daily.Data[0].PrecipProbability = 0.01
-	if out := capture(t, func(r *Renderer) { InsightsReport(r, w, a) }); strings.Contains(out, "Snow Chance:") {
+	if out := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) }); strings.Contains(out, "Snow Chance:") {
 		t.Errorf("insights shows a 1%% chance:\n%s", out)
 	}
 }
@@ -249,7 +249,7 @@ func TestInsightsHidesLowPrecipChance(t *testing.T) {
 // Summary is a glance: a few labeled lines with the air quality and alert headline.
 func TestSummaryIsGlance(t *testing.T) {
 	w, a := fixtureForecast()
-	out := strings.TrimSpace(capture(t, func(r *Renderer) { Summary(r, w, a) }))
+	out := strings.TrimSpace(capture(t, func(r *Renderer) { Summary(r, Build(w, a, r)) }))
 	if n := len(strings.Split(out, "\n")); n > 7 {
 		t.Errorf("summary is %d lines, want at most 7:\n%s", n, out)
 	}
@@ -263,7 +263,7 @@ func TestSummaryIsGlance(t *testing.T) {
 // Pointer lines to fuller reports align with the label column above them.
 func TestPointersAligned(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { InsightsReport(r, w, a) })
+	out := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) })
 	for _, want := range []string{"Details:  vaporwair alerts", "More:     vaporwair clothing"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("insights missing aligned %q:\n%s", want, out)
@@ -274,7 +274,7 @@ func TestPointersAligned(t *testing.T) {
 // Next Few Hours uses the hourly report's columns, with Conditions last.
 func TestNextHoursMatchesHourlyColumns(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { InsightsReport(r, w, a) })
+	out := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) })
 	if !strings.Contains(out, "Time   Temp  Feels  Precip  Wind   Gust  Conditions") {
 		t.Errorf("unexpected Next Few Hours header:\n%s", out)
 	}
@@ -288,7 +288,7 @@ func TestAirPollutantsSorted(t *testing.T) {
 		{DateForecast: today, ParameterName: "PM2.5", AQI: 25, Category: air.Category{Name: "Good"}},
 		{DateForecast: today, ParameterName: "OZONE", AQI: 30, Category: air.Category{Name: "Good"}},
 	}
-	out := capture(t, func(r *Renderer) { AirQuality(r, w, a) })
+	out := capture(t, func(r *Renderer) { AirQuality(r, Build(w, a, r)) })
 	if strings.Index(out, "OZONE") > strings.Index(out, "PM2.5") {
 		t.Errorf("pollutants not sorted:\n%s", out)
 	}
@@ -300,11 +300,11 @@ func TestAirPollutantsSorted(t *testing.T) {
 // Insights shows a short alert; the alerts report has the full text.
 func TestInsightsAlertIsShort(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { InsightsReport(r, w, a) })
+	out := capture(t, func(r *Renderer) { InsightsReport(r, Build(w, a, r)) })
 	if !strings.Contains(out, "What:") || strings.Contains(out, "Where:") {
 		t.Errorf("want What only:\n%s", out)
 	}
-	full := capture(t, func(r *Renderer) { WeatherAlertsReport(r, w, a) })
+	full := capture(t, func(r *Renderer) { WeatherAlertsReport(r, Build(w, a, r)) })
 	if !strings.Contains(full, "Where:") {
 		t.Errorf("alerts report lost the Where section:\n%s", full)
 	}
@@ -313,8 +313,45 @@ func TestInsightsAlertIsShort(t *testing.T) {
 // Week conditions are cut to the room the layout reserves for the day labels, not wrapped.
 func TestWeekConditionsTruncated(t *testing.T) {
 	w, a := fixtureForecast()
-	out := capture(t, func(r *Renderer) { WeatherWeek(r, w, a) })
+	out := capture(t, func(r *Renderer) { WeatherWeek(r, Build(w, a, r)) })
 	if !strings.Contains(out, "Chance Rain And Snow Showers...") {
 		t.Errorf("week conditions are not truncated at the reserved width:\n%s", out)
+	}
+}
+
+// A night day whose period name the fallback rules do not know still has no high in
+// either rendering: the model decides once, and text and JSON read that decision.
+func TestNightDayAgreesAcrossTextAndJSON(t *testing.T) {
+	now := at(19, 11)
+	w := eveningForecast()
+	w.Daily.Data[0].Night = true
+	w.Daily.Data[0].PeriodName = "Deep Night"
+
+	m := Build(w, nil, testRenderer(nil, now))
+	days := DaysData(m)["days"].([]DayJSON)
+	if !days[0].Night || days[0].HighF != nil || days[0].LowF != 37 {
+		t.Errorf("JSON night day = %+v, want night with a 37 low and no high", days[0])
+	}
+
+	out := captureAt(t, now, func(r *Renderer) { WeatherWeek(r, Build(w, nil, r)) })
+	found := false
+	for _, line := range strings.Split(out, "\n") {
+		if !strings.HasPrefix(line, "Deep Night") {
+			continue
+		}
+		found = true
+		fields := strings.Fields(line)
+		if len(fields) < 4 || fields[2] != "37" || fields[3] != "-" {
+			t.Errorf("week row = %q, want the 37 low and no high", line)
+		}
+	}
+	if !found {
+		t.Errorf("week report has no Deep Night row:\n%s", out)
+	}
+
+	daily := captureAt(t, now, func(r *Renderer) { WeatherDaily(r, Build(w, nil, r)) })
+	night, _, _ := strings.Cut(daily, "Wednesday")
+	if strings.Contains(night, "High:") {
+		t.Errorf("daily shows a high for the night day:\n%s", daily)
 	}
 }

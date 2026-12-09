@@ -3,17 +3,17 @@ package report
 import (
 	"fmt"
 	"strings"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
 // conditionsSection prints today's forecast paragraph and current conditions.
-func conditionsSection(r *Renderer, w weather.Forecast, a []air.Forecast) {
-	daily := w.Daily.Data[0]
+func conditionsSection(r *Renderer, m Model) {
+	if m.Today == nil {
+		return
+	}
+	daily := m.Today.Point
 
 	// Name the section after NOAA's period ("This Afternoon", "Tonight") so it's right at any hour.
-	fmt.Fprintln(r.TW, r.Title(periodLabel(w)))
+	fmt.Fprintln(r.TW, r.Title(periodLabel(m)))
 	summary := daily.DetailedForecast
 	if summary == "" {
 		summary = daily.Summary
@@ -24,22 +24,22 @@ func conditionsSection(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	fmt.Fprintln(r.TW)
 
 	fmt.Fprintln(r.TW, r.Title("Current Conditions"))
-	conditionFields(r, w, a)
+	conditionFields(r, m)
 }
 
 // InsightsReport provides today's forecast, what to wear, and next few hours.
-func InsightsReport(r *Renderer, w weather.Forecast, a []air.Forecast) {
-	WeatherAlerts(r, w)
+func InsightsReport(r *Renderer, m Model) {
+	WeatherAlerts(r, m)
 
-	conditionsSection(r, w, a)
+	conditionsSection(r, m)
 	r.TW.Flush()
 
 	fmt.Fprintln(r.Out)
-	ClothingSummary(r, w, a)
+	ClothingSummary(r, m)
 
 	// Next few hours: the hourly report's table, without dewpoint and humidity
 	fmt.Fprintln(r.Out)
 	fmt.Fprintln(r.Out, r.Title("Next Few Hours"))
-	hoursTable(r, NewWindow(w, r.Now()).Upcoming(DefaultMaxHours), false)
+	hoursTable(r, m.Next, false)
 	fmt.Fprintln(r.Out)
 }

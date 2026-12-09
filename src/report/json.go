@@ -1,11 +1,7 @@
 package report
 
 import (
-	"math"
 	"time"
-
-	"github.com/jeff-bruemmer/vaporwair/src/air"
-	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
 // JSON output for -json. Each report's data function returns the same objects its text
@@ -81,137 +77,124 @@ type OutfitJSON struct {
 }
 
 // InsightsData is the insights report's data for -json.
-func InsightsData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
+func InsightsData(m Model) map[string]any {
 	return map[string]any{
-		"now":       nowJSON(r, w),
-		"today":     todayJSON(r, w),
-		"outfit":    outfitJSON(r, w, a),
-		"hours":     hoursJSON(r, NewWindow(w, r.Now()).Upcoming(DefaultMaxHours)),
-		"alerts":    alertsJSON(w),
-		"aqi_today": aqiTodayJSON(a),
+		"now":       hourJSON(m.Current),
+		"today":     todayJSON(m),
+		"outfit":    outfitFrom(m),
+		"hours":     hoursJSON(m.Next),
+		"alerts":    alertsJSON(m),
+		"aqi_today": aqiTodayJSON(m),
 	}
 }
 
 // SummaryData is the summary report's data for -json.
-func SummaryData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
+func SummaryData(m Model) map[string]any {
 	return map[string]any{
-		"now":       nowJSON(r, w),
-		"today":     todayJSON(r, w),
-		"outfit":    outfitJSON(r, w, a),
-		"alerts":    alertsJSON(w),
-		"aqi_today": aqiTodayJSON(a),
+		"now":       hourJSON(m.Current),
+		"today":     todayJSON(m),
+		"outfit":    outfitFrom(m),
+		"alerts":    alertsJSON(m),
+		"aqi_today": aqiTodayJSON(m),
 	}
 }
 
 // HourlyData is the hourly report's data for -json.
-func HourlyData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
-	return map[string]any{"hours": hoursJSON(r, r.LimitData(NewWindow(w, r.Now()).FromCurrent(), DefaultHourlyLimit))}
+func HourlyData(m Model) map[string]any {
+	return map[string]any{"hours": hoursJSON(m.HourlyHours())}
 }
 
 // DaysData is the week and daily reports' data for -json.
-func DaysData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
+func DaysData(m Model) map[string]any {
 	days := []DayJSON{}
-	for _, d := range r.LimitData(w.Daily.Data, 7) {
-		days = append(days, dayJSON(r, d))
+	for _, d := range m.Days {
+		days = append(days, dayJSON(d))
 	}
 	return map[string]any{"days": days}
 }
 
 // AlertsData is the alerts report's data for -json.
-func AlertsData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
-	return map[string]any{"alerts": alertsJSON(w)}
+func AlertsData(m Model) map[string]any {
+	return map[string]any{"alerts": alertsJSON(m)}
 }
 
 // AirData is the air quality report's data for -json.
-func AirData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
+func AirData(m Model) map[string]any {
 	rows := []AirJSON{}
-	for _, f := range a {
-		row := AirJSON{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}
-		if f.AQI >= 0 {
-			row.AQI = &f.AQI
-		}
-		rows = append(rows, row)
+	for _, f := range m.Air {
+		rows = append(rows, AirJSON{Date: f.Date, Pollutant: f.Pollutant, AQI: f.AQI, Category: f.Category})
 	}
 	return map[string]any{"air": rows}
 }
 
 // ClothingData is the clothing report's data for -json: the outfit and the hours it covers.
-func ClothingData(r *Renderer, w weather.Forecast, a []air.Forecast) map[string]any {
-	rec := GetClothingRecommendation(r, w, a)
+func ClothingData(m Model) map[string]any {
 	return map[string]any{
-		"outfit": outfitFrom(r, rec),
-		"hours":  hoursJSON(r, NewWindow(w, r.Now()).Until(rec.Until)),
+		"outfit": outfitFrom(m),
+		"hours":  hoursJSON(m.OutfitHours),
 	}
-}
-
-func nowJSON(r *Renderer, w weather.Forecast) HourJSON {
-	return hourJSON(r, NewWindow(w, r.Now()).Current())
 }
 
 // todayJSON is the first daily period, or nil when there is none.
-func todayJSON(r *Renderer, w weather.Forecast) *DayJSON {
-	if len(w.Daily.Data) == 0 {
+func todayJSON(m Model) *DayJSON {
+	if m.Today == nil {
 		return nil
 	}
-	d := dayJSON(r, w.Daily.Data[0])
+	d := dayJSON(*m.Today)
 	return &d
 }
 
-func hoursJSON(r *Renderer, hours []weather.DataPoint) []HourJSON {
+func hoursJSON(hours []Hour) []HourJSON {
 	out := []HourJSON{}
 	for _, h := range hours {
-		out = append(out, hourJSON(r, h))
+		out = append(out, hourJSON(h))
 	}
 	return out
 }
 
-func hourJSON(r *Renderer, h weather.DataPoint) HourJSON {
+func hourJSON(h Hour) HourJSON {
 	return HourJSON{
-		Time:        unixRFC3339(h.Time),
-		TempF:       r.Round(h.Temperature),
-		FeelsLikeF:  r.Round(h.ApparentTemperature),
-		DewpointF:   reported(h.DewPoint, 0), // 0 means NOAA sent none; see dailyFields
-		PrecipPct:   r.Round(r.ToPercent(h.PrecipProbability)),
-		PrecipType:  h.PrecipType,
-		HumidityPct: r.Round(r.ToPercent(h.Humidity)),
-		WindMph:     r.Round(h.WindSpeed),
-		GustMph:     reported(h.WindGust, 0),
-		WindDir:     DegreesToCardinal(h.WindBearing),
-		Conditions:  h.Summary,
+		Time:        unixRFC3339(h.Point.Time),
+		TempF:       h.TempF,
+		FeelsLikeF:  h.FeelsLikeF,
+		DewpointF:   h.DewpointF,
+		PrecipPct:   h.PrecipPct,
+		PrecipType:  h.Point.PrecipType,
+		HumidityPct: h.HumidityPct,
+		WindMph:     h.WindMph,
+		GustMph:     h.GustMph,
+		WindDir:     h.WindDir,
+		Conditions:  h.Point.Summary,
 	}
 }
 
-func dayJSON(r *Renderer, d weather.DataPoint) DayJSON {
-	day := DayJSON{
-		Name:         d.PeriodName,
-		Start:        unixRFC3339(d.Time),
-		Night:        !d.HasDaytimeHigh(),
-		LowF:         r.Round(d.DayLow()),
-		PrecipPct:    r.Round(r.ToPercent(d.PrecipProbability)),
-		PrecipType:   d.PrecipType,
-		WindMph:      r.Round(d.WindSpeed),
-		GustMph:      reported(d.WindGust, 0),
-		WindDir:      DegreesToCardinal(d.WindBearing),
-		Conditions:   d.Summary,
-		Forecast:     d.DetailedForecast,
-		PressureInHg: reported(d.Pressure, 2),
-		VisibilityMi: reported(d.Visibility, 1),
+func dayJSON(d Day) DayJSON {
+	return DayJSON{
+		Name:         d.Point.PeriodName,
+		Start:        unixRFC3339(d.Point.Time),
+		Night:        d.Night,
+		LowF:         d.Low,
+		HighF:        d.High,
+		PrecipPct:    d.PrecipPct,
+		PrecipType:   d.Point.PrecipType,
+		WindMph:      d.WindMph,
+		GustMph:      d.GustMph,
+		WindDir:      d.WindDir,
+		Conditions:   d.Point.Summary,
+		Forecast:     d.Point.DetailedForecast,
+		PressureInHg: d.PressureInHg,
+		VisibilityMi: d.VisibilityMi,
 	}
-	if high, ok := d.DayHigh(); ok {
-		rounded := r.Round(high)
-		day.HighF = &rounded
-	}
-	return day
 }
 
 // alertsJSON is null when the alerts request failed, so a script can tell "could not
 // check" from none active, which is [].
-func alertsJSON(w weather.Forecast) []AlertJSON {
-	if w.AlertsUnavailable {
+func alertsJSON(m Model) []AlertJSON {
+	if m.AlertsUnavailable {
 		return nil
 	}
 	out := []AlertJSON{}
-	for _, a := range w.Alerts {
+	for _, a := range m.Alerts {
 		out = append(out, AlertJSON{
 			Event:       a.Title,
 			Onset:       optionalTime(a.Time),
@@ -223,29 +206,24 @@ func alertsJSON(w weather.Forecast) []AlertJSON {
 }
 
 // aqiTodayJSON is today's highest AQI, or nil when there is no numeric forecast yet.
-func aqiTodayJSON(a []air.Forecast) *AQITodayJSON {
-	aqi, pollutant, category := GetHighestAQIForToday(a)
-	if aqi < 0 {
+func aqiTodayJSON(m Model) *AQITodayJSON {
+	if m.AQI == nil {
 		return nil
 	}
-	return &AQITodayJSON{AQI: aqi, Pollutant: pollutant, Category: category}
+	return &AQITodayJSON{AQI: m.AQI.Value, Pollutant: m.AQI.Pollutant, Category: m.AQI.Category}
 }
 
-func outfitJSON(r *Renderer, w weather.Forecast, a []air.Forecast) OutfitJSON {
-	return outfitFrom(r, GetClothingRecommendation(r, w, a))
-}
-
-func outfitFrom(r *Renderer, rec ClothingRecommendation) OutfitJSON {
+func outfitFrom(m Model) OutfitJSON {
 	out := OutfitJSON{
-		Outfit:        rec.Outfit,
-		FeelsLikeLowF: r.Round(rec.Coldest),
-		FeelsLikeAt:   optionalTime(rec.ColdestAt),
-		HighF:         r.Round(rec.Warmest),
-		Until:         rec.Until.Format(time.RFC3339),
-		Accessories:   append([]string{}, rec.Accessories...),
+		Outfit:        m.Outfit.Outfit,
+		FeelsLikeLowF: m.OutfitLowF,
+		FeelsLikeAt:   optionalTime(m.Outfit.ColdestAt),
+		HighF:         m.OutfitHighF,
+		Until:         m.Outfit.Until.Format(time.RFC3339),
+		Accessories:   append([]string{}, m.Outfit.Accessories...),
 		Tips:          []string{},
 	}
-	for _, n := range rec.Notes {
+	for _, n := range m.Outfit.Notes {
 		out.Tips = append(out.Tips, n.Text)
 	}
 	return out
@@ -262,15 +240,4 @@ func optionalTime(t float64) *string {
 	}
 	s := unixRFC3339(t)
 	return &s
-}
-
-// reported returns v rounded to places decimals, or nil for 0, which NOAA's data
-// uses for "not reported".
-func reported(v float64, places int) *float64 {
-	if v == 0 {
-		return nil
-	}
-	p := math.Pow10(places)
-	r := math.Round(v*p) / p
-	return &r
 }

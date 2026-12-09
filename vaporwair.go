@@ -29,11 +29,11 @@ const version = "3.0.0"
 const docsURL = "https://github.com/jeff-bruemmer/vaporwair"
 
 // reportSpec is one report: its subcommand, a one-line description for usage,
-// how it prints, and its data for -json.
+// how it prints the model, and its data for -json. Both adapters read the same model.
 type reportSpec struct {
 	name, desc string
-	run        func(*report.Renderer, weather.Forecast, []air.Forecast)
-	data       func(*report.Renderer, weather.Forecast, []air.Forecast) map[string]any
+	run        func(*report.Renderer, report.Model)
+	data       func(report.Model) map[string]any
 }
 
 // reports lists every report; the first is the default.
@@ -441,11 +441,12 @@ func loadCachedForecasts(appConfig storage.AppConfig, stale bool) (storage.APICa
 // marks an expired cache.
 func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
 	wf, af = report.DropPast(wf, af, t)
+	m := report.Build(wf, af, r)
 	if jsonOutput {
-		printJSON(r, t, c, cachedAt, stale, wf, af)
+		printJSON(r, t, c, cachedAt, stale, m)
 	} else {
 		PrintHeader(r, t, c, cachedAt, stale, locatedByIP)
-		selected.run(r, wf, af)
+		selected.run(r, m)
 	}
 	r.Flush()
 	PrintNotes()
@@ -462,8 +463,8 @@ type locationJSON struct {
 
 // printJSON prints the selected report's data with what the header would say:
 // where, when, and whether it came from the cache.
-func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
-	data := selected.data(r, wf, af)
+func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, m report.Model) {
+	data := selected.data(m)
 	data["report"] = selected.name
 	data["generated_at"] = t.Format(time.RFC3339)
 	data["cached_at"] = nil
