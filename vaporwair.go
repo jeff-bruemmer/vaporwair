@@ -32,8 +32,8 @@ const docsURL = "https://github.com/jeff-bruemmer/vaporwair"
 // how it prints, and its data for -json.
 type reportSpec struct {
 	name, desc string
-	run        func(weather.Forecast, []air.Forecast)
-	data       func(weather.Forecast, []air.Forecast) map[string]any
+	run        func(*report.Renderer, weather.Forecast, []air.Forecast)
+	data       func(*report.Renderer, weather.Forecast, []air.Forecast) map[string]any
 }
 
 // reports lists every report; the first is the default.
@@ -217,13 +217,13 @@ func printBanner(w io.Writer) {
 // PrintHeader prints a one-line header: location, time, and cache age when served from cache.
 // A zero cachedAt means the forecast was just fetched; stale marks an expired cache shown
 // because fetching failed. byIP marks a location found from the IP address.
-func PrintHeader(t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool) {
+func PrintHeader(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool) {
 	parts := []string{}
 	if place := strings.TrimSpace(c.City + " " + c.Zip); place != "" {
 		if byIP {
 			place += " (via IP)"
 		}
-		parts = append(parts, report.Bold(place))
+		parts = append(parts, r.Bold(place))
 	}
 	parts = append(parts, t.Format("Mon Jan 2, 15:04 MST"))
 	if !cachedAt.IsZero() {
@@ -240,8 +240,8 @@ func PrintHeader(t time.Time, c geolocation.Coordinates, cachedAt time.Time, sta
 			parts[len(parts)-1] += " (offline)"
 		}
 	}
-	fmt.Println(strings.Join(parts, " | "))
-	fmt.Println()
+	fmt.Fprintln(r.Out, strings.Join(parts, " | "))
+	fmt.Fprintln(r.Out)
 }
 
 // PrintNotes prints any warnings collected while fetching to stderr, after the report,
@@ -439,15 +439,15 @@ func loadCachedForecasts(appConfig storage.AppConfig, stale bool) (storage.APICa
 // render prints the header, the selected report, and any notes; with -json, the report's
 // data instead of its text. A zero cachedAt means the forecast was just fetched; stale
 // marks an expired cache.
-func render(t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
+func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
 	wf, af = report.DropPast(wf, af, t)
 	if jsonOutput {
-		printJSON(t, c, cachedAt, stale, wf, af)
+		printJSON(r, t, c, cachedAt, stale, wf, af)
 	} else {
-		PrintHeader(t, c, cachedAt, stale, locatedByIP)
-		selected.run(wf, af)
-		report.TW.Flush()
+		PrintHeader(r, t, c, cachedAt, stale, locatedByIP)
+		selected.run(r, wf, af)
 	}
+	r.Flush()
 	PrintNotes()
 }
 
@@ -462,8 +462,8 @@ type locationJSON struct {
 
 // printJSON prints the selected report's data with what the header would say:
 // where, when, and whether it came from the cache.
-func printJSON(t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
-	data := selected.data(wf, af)
+func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale bool, wf weather.Forecast, af []air.Forecast) {
+	data := selected.data(r, wf, af)
 	data["report"] = selected.name
 	data["generated_at"] = t.Format(time.RFC3339)
 	data["cached_at"] = nil
@@ -479,7 +479,7 @@ func printJSON(t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale
 	if err != nil {
 		fatal(err)
 	}
-	os.Stdout.Write(append(out, '\n'))
+	r.Out.Write(append(out, '\n'))
 }
 
 // applyDefaultFlag puts -default into this run's config, so the location priority
@@ -666,6 +666,7 @@ func reportNames() string {
 // main orchestrates the application flow: setup, caching, fetching, and reporting.
 func main() {
 	t := time.Now()
+	r := report.NewRenderer(os.Stdout, report.GetTerminalWidth(), time.Now, report.DetectColor())
 	dialer.UserAgent = "vaporwair/" + version + " (" + docsURL + ")"
 	fs := newFlagSet()
 	spec, err := selectReport(fs, os.Args[1:])
@@ -694,7 +695,7 @@ func main() {
 	// Serve from cache when it is fresh and for the requested location
 	if pc, wf, af, ok := loadCachedForecasts(appConfig, false); ok {
 		locatedByIP = pc.ByIP
-		render(t, pc.Coordinates, pc.Time, false, wf, af)
+		render(r, t, pc.Coordinates, pc.Time, false, wf, af)
 		saveDefaultZip(appConfig.ConfigFile(), savedDefault)
 		return
 	}
@@ -715,14 +716,14 @@ func main() {
 		if pc, wf, af, ok := loadCachedForecasts(appConfig, true); ok {
 			notes = append(notes, fmt.Sprintf("Showing the last saved forecast: %v", err))
 			locatedByIP = pc.ByIP
-			render(t, pc.Coordinates, pc.Time, true, wf, af)
+			render(r, t, pc.Coordinates, pc.Time, true, wf, af)
 			saveDefaultZip(appConfig.ConfigFile(), savedDefault)
 			return
 		}
 		fatal(err)
 	}
 
-	render(t, coordinates, time.Time{}, false, wf, af)
+	render(r, t, coordinates, time.Time{}, false, wf, af)
 	if err := storage.SaveForecasts(appConfig, coordinates, locatedByIP, wf, af); err != nil {
 		fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
 	}

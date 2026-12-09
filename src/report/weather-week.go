@@ -12,9 +12,9 @@ import (
 // weekDayWidth is a long day name like "This Afternoon", for sizing the Conditions column.
 const weekDayWidth = len("This Afternoon")
 
-func WeatherWeek(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Week Ahead"))
-	days := LimitData(w.Daily.Data, 7)
+func WeatherWeek(r *Renderer, w weather.Forecast, a []air.Forecast) {
+	fmt.Fprintln(r.Out, r.Title("Week Ahead"))
+	days := r.LimitData(w.Daily.Data, 7)
 	showGust := anyGust(days)
 
 	// No humidity column: NOAA's daily periods don't include it.
@@ -24,7 +24,7 @@ func WeatherWeek(w weather.Forecast, a []air.Forecast) {
 	}
 	fixed := tableFixedWidth(cols, weekDayWidth)
 	cols = append(cols, column{"Conditions", ""})
-	printTableHeader(cols)
+	printTableHeader(r, cols)
 
 	for _, day := range days {
 		// Period name (e.g., "Today", "Monday") is clearer than abbreviated weekday
@@ -37,20 +37,20 @@ func WeatherWeek(w weather.Forecast, a []air.Forecast) {
 		if !IsNightPeriod(day) {
 			high = fmt.Sprintf("%.0f", day.TemperatureMax)
 		}
-		fmt.Fprintf(Table, "%s\t%.0f\t%s\t%.0f\t%.0f %s\t",
+		fmt.Fprintf(r.Table, "%s\t%.0f\t%s\t%.0f\t%.0f %s\t",
 			dayLabel,
 			day.TemperatureMin,
 			high,
-			ToPercent(day.PrecipProbability),
+			r.ToPercent(day.PrecipProbability),
 			day.WindSpeed,
 			DegreesToCardinal(day.WindBearing),
 		)
 		if showGust {
-			fmt.Fprintf(Table, "%s\t", gustCell(day.WindGust))
+			fmt.Fprintf(r.Table, "%s\t", gustCell(day.WindGust))
 		}
-		fmt.Fprintf(Table, "%s\n", Truncate(day.Summary, max(ReportWidth-fixed, 12)))
+		fmt.Fprintf(r.Table, "%s\n", r.Truncate(day.Summary, max(r.Width-fixed, 12)))
 	}
-	Table.Flush()
+	r.Table.Flush()
 }
 
 // column is one table column: its header and the unit shown beneath it.
@@ -60,7 +60,7 @@ type column struct {
 
 // printTableHeader writes the header row and, under it, the units row.
 // Tables without units (air quality, the outfit scale) get no units row.
-func printTableHeader(cols []column) {
+func printTableHeader(r *Renderer, cols []column) {
 	names := make([]string, len(cols))
 	units := make([]string, len(cols))
 	hasUnits := false
@@ -68,9 +68,9 @@ func printTableHeader(cols []column) {
 		names[i], units[i] = c.name, c.unit
 		hasUnits = hasUnits || c.unit != ""
 	}
-	fmt.Fprintln(Table, strings.Join(names, "\t"))
+	fmt.Fprintln(r.Table, strings.Join(names, "\t"))
 	if hasUnits {
-		fmt.Fprintln(Table, strings.Join(units, "\t"))
+		fmt.Fprintln(r.Table, strings.Join(units, "\t"))
 	}
 }
 

@@ -10,10 +10,8 @@ const (
 	ansiBold  = "\033[1m"
 )
 
-// useColor is true when stdout is a terminal and the user hasn't opted out via NO_COLOR.
-var useColor = detectColor()
-
-func detectColor() bool {
+// DetectColor reports whether stdout is a terminal and the user hasn't opted out via NO_COLOR.
+func DetectColor() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
@@ -29,12 +27,12 @@ func IsTerminal(f *os.File) bool {
 	return info.Mode()&os.ModeCharDevice != 0
 }
 
-func style(code, s string) string {
-	if !useColor {
+func (r *Renderer) style(code, s string) string {
+	if !r.Color {
 		return s
 	}
 	return code + s + ansiReset
 }
 
 // Bold is used for section titles.
-func Bold(s string) string { return style(ansiBold, s) }
+func (r *Renderer) Bold(s string) string { return r.style(ansiBold, s) }

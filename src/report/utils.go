@@ -5,7 +5,6 @@ import (
 	"strings"
 	"text/tabwriter"
 	"time"
-	"unicode/utf8"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
@@ -13,12 +12,12 @@ import (
 
 // GetCurrentHourlyData finds the hour in progress, or failing that the nearest future hour.
 // If no current or future hourly data is available, it returns the Currently data point.
-func GetCurrentHourlyData(w weather.Forecast) weather.DataPoint {
+func GetCurrentHourlyData(r *Renderer, w weather.Forecast) weather.DataPoint {
 	if len(w.Hourly.Data) == 0 {
 		return w.Currently
 	}
 
-	currentTime := float64(clock().Unix())
+	currentTime := float64(r.Now().Unix())
 	for _, hour := range w.Hourly.Data {
 		if hour.Time <= currentTime && currentTime < hour.Time+3600 {
 			return hour
@@ -113,36 +112,6 @@ func GetHighestAQIForToday(a []air.Forecast) (aqi int, particle, category string
 	}
 
 	return aqi, particle, category
-}
-
-// WrapText wraps text to specified width, breaking on word boundaries.
-// Width is measured in runes so multi-byte characters like ° count as one column.
-// Returns a slice of strings, one for each line.
-func WrapText(text string, width int) []string {
-	if utf8.RuneCountInString(text) <= width {
-		return []string{text}
-	}
-
-	words := strings.Fields(text)
-	var lines []string
-	var currentLine string
-
-	for _, word := range words {
-		if currentLine == "" {
-			currentLine = word
-		} else if utf8.RuneCountInString(currentLine)+1+utf8.RuneCountInString(word) <= width {
-			currentLine += " " + word
-		} else {
-			lines = append(lines, currentLine)
-			currentLine = word
-		}
-	}
-
-	if currentLine != "" {
-		lines = append(lines, currentLine)
-	}
-
-	return lines
 }
 
 // FormatWindString formats wind speed and direction with optional gust information.
@@ -247,9 +216,6 @@ func AQICategory(name string) string {
 	return name
 }
 
-// clock is the report's notion of now; tests replace it to render a fixed time of day.
-var clock = time.Now
-
 // clothingWindowEnd is when the hours you'd dress for end: midnight, so an evening
 // recommendation isn't driven by tomorrow's pre-dawn low. Late at night the window
 // still spans at least ClothingMinHours, and never more than ClothingHours.
@@ -261,9 +227,9 @@ func clothingWindowEnd(now time.Time) time.Time {
 }
 
 // windowHours returns the hourly data points from the hour in progress up to end.
-func windowHours(w weather.Forecast, end time.Time) []weather.DataPoint {
+func windowHours(r *Renderer, w weather.Forecast, end time.Time) []weather.DataPoint {
 	var hours []weather.DataPoint
-	for _, h := range upcomingHours(w.Hourly.Data) {
+	for _, h := range upcomingHours(w.Hourly.Data, r.Now()) {
 		if h.Time >= float64(end.Unix()) {
 			break
 		}
@@ -337,21 +303,9 @@ func FormatDuration(d time.Duration) string {
 	}
 }
 
-// Truncate shortens s to at most n runes, ending in "..." when cut.
-func Truncate(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	if n <= 3 {
-		return string(r[:n])
-	}
-	return string(r[:n-3]) + "..."
-}
-
 // upcomingHours drops hours that have already ended; NOAA's hourly feed can lag by an hour or two.
-func upcomingHours(data []weather.DataPoint) []weather.DataPoint {
-	hourStart := float64(clock().Add(-time.Hour).Unix())
+func upcomingHours(data []weather.DataPoint, now time.Time) []weather.DataPoint {
+	hourStart := float64(now.Add(-time.Hour).Unix())
 	for i, h := range data {
 		if h.Time > hourStart {
 			return data[i:]

@@ -12,8 +12,8 @@ import (
 )
 
 // AirQuality prints AQI levels for each forecast day and pollutant.
-func AirQuality(w weather.Forecast, a []air.Forecast) {
-	fmt.Println(Title("Air Quality Forecast"))
+func AirQuality(r *Renderer, w weather.Forecast, a []air.Forecast) {
+	fmt.Fprintln(r.Out, r.Title("Air Quality Forecast"))
 
 	// Category data can exist even when the numeric AQI is still pending (-1)
 	hasData := false
@@ -24,7 +24,7 @@ func AirQuality(w weather.Forecast, a []air.Forecast) {
 		}
 	}
 	if !hasData {
-		fmt.Println("No air quality data available.")
+		fmt.Fprintln(r.Out, "No air quality data available.")
 		return
 	}
 
@@ -36,7 +36,7 @@ func AirQuality(w weather.Forecast, a []air.Forecast) {
 			cmp.Compare(strings.TrimSpace(x.DateForecast), strings.TrimSpace(y.DateForecast)),
 			cmp.Compare(x.ParameterName, y.ParameterName))
 	})
-	printTableHeader([]column{{"Day", ""}, {"Pollutant", ""}, {"AQI", ""}, {"Category", ""}})
+	printTableHeader(r, []column{{"Day", ""}, {"Pollutant", ""}, {"AQI", ""}, {"Category", ""}})
 	anyPending := false
 	prevDate := ""
 	for _, f := range rows {
@@ -53,12 +53,12 @@ func AirQuality(w weather.Forecast, a []air.Forecast) {
 		} else {
 			anyPending = true
 		}
-		fmt.Fprintf(Table, "%s\t%s\t%s\t%s\n", day, f.ParameterName, aqi, AQICategory(f.Category.Name))
+		fmt.Fprintf(r.Table, "%s\t%s\t%s\t%s\n", day, f.ParameterName, aqi, AQICategory(f.Category.Name))
 	}
-	Table.Flush()
+	r.Table.Flush()
 
 	if anyPending {
-		fmt.Println("\nNote: 'pending' AQI values are published later in the day.")
+		fmt.Fprintln(r.Out, "\nNote: 'pending' AQI values are published later in the day.")
 	}
 }
 
