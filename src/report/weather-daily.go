@@ -19,13 +19,14 @@ func WeatherDaily(r *Renderer, w weather.Forecast, a []air.Forecast) {
 	// Collect every day's fields first, so all days share one label column.
 	// tabwriter sizes each flush separately, which made the columns shift from day to day.
 	days := make([][]LabeledText, len(data))
-	labelWidth := minwidth
+	var labels []string
 	for i, day := range data {
 		days[i] = dailyFields(r, day)
 		for _, f := range days[i] {
-			labelWidth = max(labelWidth, len(f.Label)+1+padding)
+			labels = append(labels, f.Label)
 		}
 	}
+	labelWidth := LabelWidth(labels...)
 	wrapWidth := max(r.Width-labelWidth, 30)
 	indent := strings.Repeat(" ", labelWidth)
 

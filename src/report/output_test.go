@@ -309,3 +309,12 @@ func TestInsightsAlertIsShort(t *testing.T) {
 		t.Errorf("alerts report lost the Where section:\n%s", full)
 	}
 }
+
+// Week conditions are cut to the room the layout reserves for the day labels, not wrapped.
+func TestWeekConditionsTruncated(t *testing.T) {
+	w, a := fixtureForecast()
+	out := capture(t, func(r *Renderer) { WeatherWeek(r, w, a) })
+	if !strings.Contains(out, "Chance Rain And Snow Showers...") {
+		t.Errorf("week conditions are not truncated at the reserved width:\n%s", out)
+	}
+}
