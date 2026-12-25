@@ -64,6 +64,16 @@ var refresh bool
 var jsonOutput bool
 var showVersion bool
 
+// alertStatus makes the exit status say whether alerts are active, for scripts.
+var alertStatus bool
+
+// Exit statuses for -exit-code. Others are 0 for success, 1 for a failure, 2 for a usage
+// error, and 130 for Ctrl-C.
+const (
+	exitAlertActive   = 3
+	exitAlertsUnknown = 4
+)
+
 // hourRange is which hours the hourly report shows.
 var hourRange report.HourRange
 
@@ -74,7 +84,7 @@ var clearDefault bool
 const ipZip = "ip"
 
 // options are the flags shown in usage, in order.
-var options = []string{"zip", "default", "current", "refresh", "json", "hours", "day", "version"}
+var options = []string{"zip", "default", "current", "refresh", "json", "hours", "day", "exit-code", "version"}
 
 // optionArgs names the value each option takes in usage; the rest are switches.
 var optionArgs = map[string]string{"zip": "CODE", "default": "CODE", "hours": "N", "day": "DAY"}
@@ -296,6 +306,7 @@ func newFlagSet() *flag.FlagSet {
 	fs.BoolVar(&jsonOutput, "json", false, "Print the report's data as JSON")
 	fs.IntVar(&hourRange.Count, "hours", 0, fmt.Sprintf("Hours the hourly report shows (1-%d; default %d)", report.MaxHours, report.DefaultHourlyLimit))
 	fs.StringVar(&hourRange.Day, "day", "", "Day the hourly report shows: today, tomorrow, or a weekday")
+	fs.BoolVar(&alertStatus, "exit-code", false, fmt.Sprintf("Exit %d if an alert is active, %d if alerts can't be checked", exitAlertActive, exitAlertsUnknown))
 	fs.BoolVar(&showVersion, "version", false, "Print the version")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
@@ -809,6 +820,19 @@ func reportNames() string {
 	return strings.Join(names, ", ")
 }
 
+// alertExitCode is the exit status for -exit-code. A stale forecast can show that an alert
+// is active, but not that none is, since one may have been issued after it was saved.
+func alertExitCode(m report.Model, stale bool) int {
+	switch {
+	case len(m.Alerts) > 0:
+		return exitAlertActive
+	case m.AlertsUnavailable || stale:
+		return exitAlertsUnknown
+	default:
+		return 0
+	}
+}
+
 // main orchestrates the application flow: setup, caching, fetching, and reporting.
 func main() {
 	t := time.Now()
@@ -845,7 +869,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	render(r, t, f.Call.Coordinates, f.cachedAt(), f.source == fromStaleCache, f.Call.ByIP, f.Weather, f.Air,
+	m := render(r, t, f.Call.Coordinates, f.cachedAt(), f.source == fromStaleCache, f.Call.ByIP, f.Weather, f.Air,
 		report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
 	// Saved after printing, so the report never waits on the disk.
 	if f.source == fetched {
@@ -854,4 +878,7 @@ func main() {
 		}
 	}
 	saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+	if alertStatus {
+		os.Exit(alertExitCode(m, f.source == fromStaleCache))
+	}
 }

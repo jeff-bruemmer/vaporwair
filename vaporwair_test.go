@@ -441,3 +441,25 @@ func TestLoadServesEachLocation(t *testing.T) {
 		}
 	}
 }
+
+// "Could not check" must never look like "no alerts" to a script.
+func TestAlertExitCode(t *testing.T) {
+	active := report.Model{Alerts: []weather.Alert{{Title: "Frost Advisory"}}}
+	tests := []struct {
+		name  string
+		model report.Model
+		stale bool
+		want  int
+	}{
+		{"none", report.Model{}, false, 0},
+		{"active", active, false, exitAlertActive},
+		{"active offline", active, true, exitAlertActive},
+		{"check failed", report.Model{AlertsUnavailable: true}, false, exitAlertsUnknown},
+		{"none offline", report.Model{}, true, exitAlertsUnknown},
+	}
+	for _, tt := range tests {
+		if got := alertExitCode(tt.model, tt.stale); got != tt.want {
+			t.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
+		}
+	}
+}
