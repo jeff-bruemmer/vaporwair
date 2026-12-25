@@ -17,6 +17,9 @@ type Model struct {
 	Today   *Day
 	Days    []Day
 	Current Hour
+	// Observed is the station reading Current is based on, or nil when Current is the
+	// forecast for this hour.
+	Observed *Observed
 	Hours   []Hour
 	Next    []Hour
 
@@ -33,6 +36,12 @@ type Model struct {
 
 	Alerts            []weather.Alert
 	AlertsUnavailable bool
+}
+
+// Observed says which station measured the current conditions, and when.
+type Observed struct {
+	Station string
+	At      time.Time
 }
 
 // Day is one daily period with the values both reports show. High is nil for a night
@@ -90,7 +99,12 @@ func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
 	win := NewWindow(w, now)
 	m := Model{Now: now}
 
-	m.Current = newHour(fm, win.Current())
+	current := win.Current()
+	if w.Observed.Current(now) {
+		current = w.Observed.Over(current)
+		m.Observed = &Observed{Station: w.Observed.Station, At: fm.Time(w.Observed.Time)}
+	}
+	m.Current = newHour(fm, current)
 	for _, h := range win.FromCurrent() {
 		m.Hours = append(m.Hours, newHour(fm, h))
 	}

@@ -74,9 +74,11 @@ type Forecast struct {
 	Longitude float64   `json:"longitude"`
 	Timezone  string    `json:"timezone"`
 	Currently DataPoint `json:"currently"`
-	Hourly    DataBlock `json:"hourly"`
-	Daily     DataBlock `json:"daily"`
-	Alerts    []Alert   `json:"alerts"`
+	// Observed is the nearest station's latest reading, or nil when there is none.
+	Observed *Observation `json:"observed,omitempty"`
+	Hourly   DataBlock    `json:"hourly"`
+	Daily    DataBlock    `json:"daily"`
+	Alerts   []Alert      `json:"alerts"`
 	// AlertsUnavailable marks a forecast whose alerts request failed, so no alerts
 	// means "could not check" rather than "none active".
 	AlertsUnavailable bool `json:"alertsUnavailable,omitempty"`
@@ -126,6 +128,15 @@ type NOAAObservationResponse struct {
 }
 
 type NOAAObservationProperties struct {
+	StationID          string    `json:"stationId"`
+	Timestamp          string    `json:"timestamp"`
+	TextDescription    string    `json:"textDescription"`
+	Temperature        NOAAValue `json:"temperature"`      // Celsius
+	Dewpoint           NOAAValue `json:"dewpoint"`         // Celsius
+	RelativeHumidity   NOAAValue `json:"relativeHumidity"` // percent
+	WindSpeed          NOAAValue `json:"windSpeed"`        // km/h
+	WindGust           NOAAValue `json:"windGust"`         // km/h
+	WindDirection      NOAAValue `json:"windDirection"`    // degrees
 	BarometricPressure NOAAValue `json:"barometricPressure"`
 	Visibility         NOAAValue `json:"visibility"`
 }
@@ -491,7 +502,7 @@ func GetNOAAAlerts(c geolocation.Coordinates) ([]Alert, error) {
 	return alerts, nil
 }
 
-// GetNOAAObservation retrieves current observation data for pressure and visibility.
+// GetNOAAObservation retrieves the nearest station's latest observation.
 func GetNOAAObservation(stationsURL string) (NOAAObservationProperties, error) {
 	var obsProps NOAAObservationProperties
 
@@ -535,6 +546,7 @@ func GetNOAAObservation(stationsURL string) (NOAAObservationProperties, error) {
 		return obsProps, err
 	}
 
+	observation.Properties.StationID = stationID
 	return observation.Properties, nil
 }
 
@@ -569,7 +581,7 @@ func GetNOAAWeatherForecast(c geolocation.Coordinates, now time.Time) (Forecast,
 		alerts, alertsErr = GetNOAAAlerts(c)
 	}()
 	go func() {
-		// Observation data for pressure and visibility is optional
+		// The observation is optional
 		defer wg.Done()
 		if points.Properties.ObservationStations != "" {
 			observation, _ = GetNOAAObservation(points.Properties.ObservationStations)
@@ -585,14 +597,16 @@ func GetNOAAWeatherForecast(c geolocation.Coordinates, now time.Time) (Forecast,
 	forecast.Alerts = alerts
 	forecast.AlertsUnavailable = alertsErr != nil
 
+	forecast.Observed = newObservation(observation)
+
 	// The observation is live, so only today gets pressure and visibility.
 	if len(forecast.Daily.Data) > 0 {
 		today := &forecast.Daily.Data[0]
 		if v := observation.BarometricPressure.Value; v != nil {
-			today.Pressure = *v / 3386.389 // Pa to inHg, the unit NWS reports
+			today.Pressure = *v * inHgPerPa
 		}
 		if v := observation.Visibility.Value; v != nil {
-			today.Visibility = *v * 0.000621371 // meters to miles
+			today.Visibility = *v * milesPerMeter
 		}
 	}
 

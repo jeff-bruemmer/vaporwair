@@ -348,8 +348,8 @@ func TestPrintJSON(t *testing.T) {
 	c := geolocation.Coordinates{Latitude: "44.4759", Longitude: "-73.2121", City: "Burlington", Zip: "05401"}
 
 	reportKeys := map[string][]string{
-		"insights": {"now", "today", "outfit", "hours", "alerts", "aqi_today"},
-		"summary":  {"now", "today", "outfit", "alerts", "aqi_today"},
+		"insights": {"now", "observed", "today", "outfit", "hours", "alerts", "aqi_today"},
+		"summary":  {"now", "observed", "today", "outfit", "alerts", "aqi_today"},
 		"hourly":   {"hours"},
 		"week":     {"days"},
 		"daily":    {"days"},

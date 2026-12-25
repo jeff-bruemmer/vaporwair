@@ -118,6 +118,9 @@ func conditionFields(r *Renderer, m Model) {
 	if aqi, ok := airQualityLine(m); ok {
 		fmt.Fprintf(r.TW, formatString, "Air Quality", aqi)
 	}
+	if m.Observed != nil {
+		fmt.Fprintf(r.TW, formatString, "Observed", fmt.Sprintf("%s at %s", m.Observed.Station, m.Observed.At.Format("15:04")))
+	}
 }
 
 // airQualityLine formats today's highest AQI, e.g. "30 AQI (OZONE) - Good".

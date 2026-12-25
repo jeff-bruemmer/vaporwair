@@ -57,6 +57,13 @@ type AirJSON struct {
 	Category  string `json:"category"`
 }
 
+// ObservedJSON is the station reading "now" is based on. It is null when "now" is the
+// forecast for this hour.
+type ObservedJSON struct {
+	Station string `json:"station"`
+	Time    string `json:"time"`
+}
+
 // AQITodayJSON is today's highest AQI.
 type AQITodayJSON struct {
 	AQI       int    `json:"aqi"`
@@ -80,6 +87,7 @@ type OutfitJSON struct {
 func InsightsData(m Model) map[string]any {
 	return map[string]any{
 		"now":       hourJSON(m.Current),
+		"observed":  observedJSON(m),
 		"today":     todayJSON(m),
 		"outfit":    outfitFrom(m),
 		"hours":     hoursJSON(m.Next),
@@ -92,6 +100,7 @@ func InsightsData(m Model) map[string]any {
 func SummaryData(m Model) map[string]any {
 	return map[string]any{
 		"now":       hourJSON(m.Current),
+		"observed":  observedJSON(m),
 		"today":     todayJSON(m),
 		"outfit":    outfitFrom(m),
 		"alerts":    alertsJSON(m),
@@ -133,6 +142,13 @@ func ClothingData(m Model) map[string]any {
 		"outfit": outfitFrom(m),
 		"hours":  hoursJSON(m.OutfitHours),
 	}
+}
+
+func observedJSON(m Model) *ObservedJSON {
+	if m.Observed == nil {
+		return nil
+	}
+	return &ObservedJSON{Station: m.Observed.Station, Time: m.Observed.At.Format(time.RFC3339)}
 }
 
 // todayJSON is the first daily period, or nil when there is none.
