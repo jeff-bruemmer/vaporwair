@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/sun"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
@@ -68,7 +69,17 @@ type Day struct {
 	DewpointF    *float64
 	PressureInHg *float64
 	VisibilityMi *float64
+	// Sun is nil when the sun does not rise or set that date, or the place is unknown.
+	Sun *Daylight
 }
+
+// Daylight is one date's sunrise and sunset.
+type Daylight struct {
+	Rise, Set time.Time
+}
+
+// String is the daylight hours, e.g. "06:55-18:24".
+func (d Daylight) String() string { return d.Rise.Format("15:04") + "-" + d.Set.Format("15:04") }
 
 // Hour is one hourly forecast with rounded temperatures and wind, and nil where NOAA
 // reported no dewpoint or gust.
@@ -125,7 +136,9 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		m.Next = append(m.Next, newHour(fm, h))
 	}
 	for _, d := range Limit(w.Daily.Data, 7) {
-		m.Days = append(m.Days, newDay(fm, d))
+		day := newDay(fm, d)
+		day.Sun = daylightOn(w, day.Start)
+		m.Days = append(m.Days, day)
 	}
 	if len(m.Days) > 0 {
 		today := m.Days[0]
@@ -200,6 +213,21 @@ func airQualityStatus(a []air.Forecast) string {
 		}
 	}
 	return "forecast not yet available"
+}
+
+// hasCoordinates reports whether the forecast says where it is for. 0, 0 is open ocean.
+func hasCoordinates(w weather.Forecast) bool { return w.Latitude != 0 || w.Longitude != 0 }
+
+// daylightOn returns the sunrise and sunset on date at the forecast's coordinates.
+func daylightOn(w weather.Forecast, date time.Time) *Daylight {
+	if !hasCoordinates(w) {
+		return nil
+	}
+	rise, set, ok := sun.Times(w.Latitude, w.Longitude, date)
+	if !ok {
+		return nil
+	}
+	return &Daylight{Rise: rise, Set: set}
 }
 
 func newHour(f Formatter, p weather.DataPoint) Hour {

@@ -57,6 +57,9 @@ func dailyFields(r *Renderer, day Day) []LabeledText {
 		add("High", "%.0f%s", *day.High, temperatureUnit)
 	}
 	add("Low", "%.0f%s", day.Low, temperatureUnit)
+	if day.Sun != nil && !day.Night {
+		add("Daylight", "%s", day.Sun)
+	}
 	if day.Point.TemperatureTrend != "" {
 		add("Temperature Trend", "%s", day.Point.TemperatureTrend)
 	}

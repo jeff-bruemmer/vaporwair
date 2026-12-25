@@ -84,6 +84,21 @@ func printHighLow(r *Renderer, m Model) {
 	}
 }
 
+// printDaylight prints the next sunset's daylight: today's, or after dark the next day's.
+func printDaylight(r *Renderer, m Model) {
+	for _, d := range m.Days {
+		if d.Sun == nil || !d.Sun.Set.After(m.Now) {
+			continue
+		}
+		label := "Daylight"
+		if !sameDate(d.Start, m.Now) && d.Point.PeriodName != "" {
+			label += " " + d.Point.PeriodName
+		}
+		fmt.Fprintf(r.TW, formatString, label, d.Sun)
+		return
+	}
+}
+
 // conditionFields prints Insights' current-conditions list: what you'd decide on now.
 // Pressure and visibility are left to the daily report.
 func conditionFields(r *Renderer, m Model) {
@@ -95,6 +110,7 @@ func conditionFields(r *Renderer, m Model) {
 
 	FormatTemperatureWithFeelsLike(r.TW, "Temperature", current.TempF, current.FeelsLikeF, temperatureUnit)
 	printHighLow(r, m)
+	printDaylight(r, m)
 	if daily.TemperatureTrend != "" {
 		fmt.Fprintf(r.TW, formatString, "Temperature Trend", daily.TemperatureTrend)
 	}

@@ -39,6 +39,8 @@ type DayJSON struct {
 	Forecast     string   `json:"forecast"`
 	PressureInHg *float64 `json:"pressure_inhg"`
 	VisibilityMi *float64 `json:"visibility_mi"`
+	Sunrise      *string  `json:"sunrise"`
+	Sunset       *string  `json:"sunset"`
 }
 
 // AlertJSON is one active NWS alert.
@@ -185,7 +187,7 @@ func hourJSON(h Hour) HourJSON {
 }
 
 func dayJSON(d Day) DayJSON {
-	return DayJSON{
+	out := DayJSON{
 		Name:         d.Point.PeriodName,
 		Start:        d.Start.Format(time.RFC3339),
 		Night:        d.Night,
@@ -201,6 +203,11 @@ func dayJSON(d Day) DayJSON {
 		PressureInHg: d.PressureInHg,
 		VisibilityMi: d.VisibilityMi,
 	}
+	if d.Sun != nil {
+		rise, set := d.Sun.Rise.Format(time.RFC3339), d.Sun.Set.Format(time.RFC3339)
+		out.Sunrise, out.Sunset = &rise, &set
+	}
+	return out
 }
 
 // alertsJSON is null when the alerts request failed, so a script can tell "could not
