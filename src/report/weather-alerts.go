@@ -32,21 +32,21 @@ func WeatherAlertsReport(r *Renderer, m Model) {
 		fmt.Fprintln(r.Out, AlertHeadline(alert.Title))
 
 		if alert.Time > 0 {
-			onsetTime := time.Unix(int64(alert.Time), 0)
+			onsetTime := r.Time(alert.Time)
 			fmt.Fprintf(r.TW, "Effective:\t%s\n", onsetTime.Format("Mon Jan 2, 15:04 MST"))
 		}
 
 		if alert.Expires > 0 {
-			expiryTime := time.Unix(int64(alert.Expires), 0)
+			expiryTime := r.Time(alert.Expires)
 			fmt.Fprintf(r.TW, "Expires:\t%s\n", expiryTime.Format("Mon Jan 2, 15:04 MST"))
 		}
 
 		// Before onset, count down to the start; once in effect, to the end
 		now := m.Now
-		if onset := unixOrZero(alert.Time); onset.After(now) {
+		if onset := unixOrZero(alert.Time, now.Location()); onset.After(now) {
 			fmt.Fprintf(r.TW, "Starts In:\t%s\n", hoursMinutes(onset.Sub(now)))
 		} else if alert.Expires > 0 {
-			if left := time.Unix(int64(alert.Expires), 0).Sub(now); left > 0 {
+			if left := r.Time(alert.Expires).Sub(now); left > 0 {
 				fmt.Fprintf(r.TW, "Time Remaining:\t%s\n", hoursMinutes(left))
 			}
 		}

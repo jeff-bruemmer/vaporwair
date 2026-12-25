@@ -94,8 +94,8 @@ func TestModelOutfitWindowMatchesJSON(t *testing.T) {
 		t.Fatalf("JSON outfit has %d hours, model has %d", len(hours), len(m.OutfitHours))
 	}
 	for i, h := range m.OutfitHours {
-		if hours[i].Time != unixRFC3339(h.Point.Time) {
-			t.Errorf("outfit hour %d = %q, want %q", i, hours[i].Time, unixRFC3339(h.Point.Time))
+		if hours[i].Time != h.Start.Format(time.RFC3339) {
+			t.Errorf("outfit hour %d = %q, want %q", i, hours[i].Time, h.Start.Format(time.RFC3339))
 		}
 	}
 }

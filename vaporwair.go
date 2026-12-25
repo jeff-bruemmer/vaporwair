@@ -416,8 +416,11 @@ func loadCachedForecasts(p cache.Cache, req cache.Request, now time.Time, allowS
 
 // render prints the header, the selected report, and any notes; with -json, the report's
 // data instead of its text. A zero cachedAt means the forecast was just fetched; stale
-// marks an expired cache.
+// marks an expired cache. Every time shown is in the forecast's time zone.
 func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast) {
+	loc := report.Location(wf, t.Location())
+	t = t.In(loc)
+	r.Formatter = r.Formatter.In(loc)
 	wf, af = report.DropPast(wf, af, t)
 	m := report.Build(wf, af, r.Formatter)
 	if jsonOutput {
@@ -447,7 +450,7 @@ func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cache
 	data["generated_at"] = t.Format(time.RFC3339)
 	data["cached_at"] = nil
 	if !cachedAt.IsZero() {
-		data["cached_at"] = cachedAt.Format(time.RFC3339)
+		data["cached_at"] = cachedAt.In(t.Location()).Format(time.RFC3339)
 	}
 	data["offline"] = stale
 	lat, _ := strconv.ParseFloat(c.Latitude, 64)

@@ -1,9 +1,6 @@
 package report
 
-import (
-	"fmt"
-	"time"
-)
+import "fmt"
 
 // weekDayWidth reserves room for a long period name like "This Afternoon", so the
 // Conditions column is cut to a width that fits any day label.
@@ -26,7 +23,7 @@ func WeatherWeek(r *Renderer, m Model) {
 		// Period name (e.g., "Today", "Monday") is clearer than abbreviated weekday
 		dayLabel := day.Point.PeriodName
 		if dayLabel == "" {
-			dayLabel = time.Unix(int64(day.Point.Time), 0).Format("Mon")
+			dayLabel = day.Start.Format("Mon")
 		}
 		// A night period has no daytime high; NOAA's value is just the warmest hour left.
 		high := "-"

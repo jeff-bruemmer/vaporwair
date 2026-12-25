@@ -154,7 +154,7 @@ func hoursJSON(hours []Hour) []HourJSON {
 
 func hourJSON(h Hour) HourJSON {
 	return HourJSON{
-		Time:        unixRFC3339(h.Point.Time),
+		Time:        h.Start.Format(time.RFC3339),
 		TempF:       h.TempF,
 		FeelsLikeF:  h.FeelsLikeF,
 		DewpointF:   h.DewpointF,
@@ -171,7 +171,7 @@ func hourJSON(h Hour) HourJSON {
 func dayJSON(d Day) DayJSON {
 	return DayJSON{
 		Name:         d.Point.PeriodName,
-		Start:        unixRFC3339(d.Point.Time),
+		Start:        d.Start.Format(time.RFC3339),
 		Night:        d.Night,
 		LowF:         d.Low,
 		HighF:        d.High,
@@ -197,8 +197,8 @@ func alertsJSON(m Model) []AlertJSON {
 	for _, a := range m.Alerts {
 		out = append(out, AlertJSON{
 			Event:       a.Title,
-			Onset:       optionalTime(a.Time),
-			Expires:     optionalTime(a.Expires),
+			Onset:       optionalTime(a.Time, m.Now.Location()),
+			Expires:     optionalTime(a.Expires, m.Now.Location()),
 			Description: a.Description,
 		})
 	}
@@ -217,7 +217,7 @@ func outfitFrom(m Model) OutfitJSON {
 	out := OutfitJSON{
 		Outfit:        m.Outfit.Outfit,
 		FeelsLikeLowF: m.OutfitLowF,
-		FeelsLikeAt:   optionalTime(m.Outfit.ColdestAt),
+		FeelsLikeAt:   optionalTime(m.Outfit.ColdestAt, m.Now.Location()),
 		HighF:         m.OutfitHighF,
 		Until:         m.Outfit.Until.Format(time.RFC3339),
 		Accessories:   append([]string{}, m.Outfit.Accessories...),
@@ -229,15 +229,11 @@ func outfitFrom(m Model) OutfitJSON {
 	return out
 }
 
-func unixRFC3339(t float64) string {
-	return time.Unix(int64(t), 0).Format(time.RFC3339)
-}
-
-// optionalTime formats a Unix time, or returns nil for 0 (missing).
-func optionalTime(t float64) *string {
+// optionalTime formats a Unix time in loc, or returns nil for 0 (missing).
+func optionalTime(t float64, loc *time.Location) *string {
 	if t <= 0 {
 		return nil
 	}
-	s := unixRFC3339(t)
+	s := time.Unix(int64(t), 0).In(loc).Format(time.RFC3339)
 	return &s
 }

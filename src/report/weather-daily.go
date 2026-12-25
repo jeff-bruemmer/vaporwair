@@ -3,7 +3,6 @@ package report
 import (
 	"fmt"
 	"strings"
-	"time"
 )
 
 // WeatherDaily displays comprehensive daily forecast with all available NOAA fields.
@@ -34,7 +33,7 @@ func WeatherDaily(r *Renderer, m Model) {
 
 		dayLabel := day.Point.PeriodName
 		if dayLabel == "" {
-			dayLabel = time.Unix(int64(day.Point.Time), 0).Format("Monday, Jan 2")
+			dayLabel = day.Start.Format("Monday, Jan 2")
 		}
 		fmt.Fprintln(r.Out, r.Bold(dayLabel))
 

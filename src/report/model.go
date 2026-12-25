@@ -39,6 +39,7 @@ type Model struct {
 // period, which has no daytime high. Missing NOAA values stay nil.
 type Day struct {
 	Point        weather.DataPoint
+	Start        time.Time
 	Night        bool
 	High         *float64
 	Low          float64
@@ -56,6 +57,7 @@ type Day struct {
 // reported no dewpoint or gust.
 type Hour struct {
 	Point       weather.DataPoint
+	Start       time.Time
 	TempF       float64
 	FeelsLikeF  float64
 	DewpointF   *float64
@@ -176,6 +178,7 @@ func airQualityStatus(a []air.Forecast) string {
 func newHour(f Formatter, p weather.DataPoint) Hour {
 	return Hour{
 		Point:       p,
+		Start:       f.Time(p.Time),
 		TempF:       f.Round(p.Temperature),
 		FeelsLikeF:  f.Round(p.ApparentTemperature),
 		DewpointF:   reported(p.DewPoint, 0),
@@ -190,6 +193,7 @@ func newHour(f Formatter, p weather.DataPoint) Hour {
 func newDay(f Formatter, p weather.DataPoint) Day {
 	d := Day{
 		Point:        p,
+		Start:        f.Time(p.Time),
 		Night:        !p.HasDaytimeHigh(),
 		Low:          f.Round(p.TemperatureMin),
 		PrecipPct:    f.Round(f.ToPercent(p.PrecipProbability)),

@@ -152,7 +152,7 @@ func AlertHeadline(title string) string {
 // "! FROST ADVISORY | Wed 00:00-05:00 (starts in 4h)".
 func alertHeadlineWithWindow(a weather.Alert, now time.Time) string {
 	headline := AlertHeadline(a.Title)
-	if window := FormatAlertWindow(unixOrZero(a.Time), unixOrZero(a.Expires), now); window != "" {
+	if window := FormatAlertWindow(unixOrZero(a.Time, now.Location()), unixOrZero(a.Expires, now.Location()), now); window != "" {
 		headline += " | " + window
 	}
 	return headline
@@ -212,12 +212,12 @@ func FormatAlertWindow(onset, expires, now time.Time) string {
 	return fmt.Sprintf("%s (starts in %s)", window, FormatDuration(onset.Sub(now)))
 }
 
-// unixOrZero converts a Unix timestamp to a time, mapping 0 (missing) to the zero time.
-func unixOrZero(t float64) time.Time {
+// unixOrZero converts a Unix timestamp to a time in loc, mapping 0 (missing) to the zero time.
+func unixOrZero(t float64, loc *time.Location) time.Time {
 	if t <= 0 {
 		return time.Time{}
 	}
-	return time.Unix(int64(t), 0)
+	return time.Unix(int64(t), 0).In(loc)
 }
 
 // FormatDuration renders a positive duration compactly: "45m", "4h", "2d".
@@ -230,6 +230,19 @@ func FormatDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
+}
+
+// Location is the forecast's time zone, or fallback when it is missing or unknown to
+// this system. LoadLocation("") would mean UTC.
+func Location(w weather.Forecast, fallback *time.Location) *time.Location {
+	if w.Timezone == "" {
+		return fallback
+	}
+	loc, err := time.LoadLocation(w.Timezone)
+	if err != nil {
+		return fallback
+	}
+	return loc
 }
 
 // DropPast removes what a forecast has outlived by now: expired alerts, daily periods that
@@ -249,13 +262,8 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 	}
 	w.Alerts = alerts
 
-	// AirNow dates are the location's, so "today" is too. LoadLocation("") would mean UTC.
-	if w.Timezone != "" {
-		if loc, err := time.LoadLocation(w.Timezone); err == nil {
-			now = now.In(loc)
-		}
-	}
-	today := now.Format("2006-01-02")
+	// AirNow dates are the location's, so "today" is too.
+	today := now.In(Location(w, now.Location())).Format("2006-01-02")
 	var current []air.Forecast
 	for _, f := range a {
 		if strings.TrimSpace(f.DateForecast) >= today {
