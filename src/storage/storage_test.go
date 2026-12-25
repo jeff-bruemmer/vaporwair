@@ -3,6 +3,7 @@ package storage
 import (
 	"encoding/json"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"os"
@@ -346,5 +347,35 @@ func TestSaveForecastsWritesCallInfoLast(t *testing.T) {
 	}
 	if _, err := LoadCallInfo(a.CacheFile(SavedCallFileName)); err == nil {
 		t.Error("call info survived a failed save")
+	}
+}
+
+// Comfort limits left out of the config file keep their defaults, and saving a config
+// keeps places and limits.
+func TestConfigComfortAndPlaces(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ConfigFileName)
+	body := `{"airnowapikey":"k","places":{"Home":"05401"},"comfort":{"feelslow":20}}`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := UpdateDefaultZipCode(path, "10001"); err != nil {
+		t.Fatal(err)
+	}
+	c, err := GetConfig(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := comfort.Defaults()
+	want.FeelsLowF = 20
+	if c.Comfort != want {
+		t.Errorf("comfort = %+v, want %+v", c.Comfort, want)
+	}
+	if zip, ok := c.Place("home"); !ok || zip != "05401" {
+		t.Errorf("Place(home) = %q, %v", zip, ok)
+	}
+
+	os.WriteFile(path, []byte(`{"comfort":{"windowhours":0}}`), 0600)
+	if _, err := GetConfig(path); err == nil {
+		t.Error("want an error for a zero-hour window")
 	}
 }

@@ -39,6 +39,8 @@ type DayJSON struct {
 	Forecast     string   `json:"forecast"`
 	PressureInHg *float64 `json:"pressure_inhg"`
 	VisibilityMi *float64 `json:"visibility_mi"`
+	Sunrise      *string  `json:"sunrise"`
+	Sunset       *string  `json:"sunset"`
 }
 
 // AlertJSON is one active NWS alert.
@@ -55,6 +57,13 @@ type AirJSON struct {
 	Pollutant string `json:"pollutant"`
 	AQI       *int   `json:"aqi"`
 	Category  string `json:"category"`
+}
+
+// ObservedJSON is the station reading "now" is based on. It is null when "now" is the
+// forecast for this hour.
+type ObservedJSON struct {
+	Station string `json:"station"`
+	Time    string `json:"time"`
 }
 
 // AQITodayJSON is today's highest AQI.
@@ -80,6 +89,7 @@ type OutfitJSON struct {
 func InsightsData(m Model) map[string]any {
 	return map[string]any{
 		"now":       hourJSON(m.Current),
+		"observed":  observedJSON(m),
 		"today":     todayJSON(m),
 		"outfit":    outfitFrom(m),
 		"hours":     hoursJSON(m.Next),
@@ -92,6 +102,7 @@ func InsightsData(m Model) map[string]any {
 func SummaryData(m Model) map[string]any {
 	return map[string]any{
 		"now":       hourJSON(m.Current),
+		"observed":  observedJSON(m),
 		"today":     todayJSON(m),
 		"outfit":    outfitFrom(m),
 		"alerts":    alertsJSON(m),
@@ -101,7 +112,7 @@ func SummaryData(m Model) map[string]any {
 
 // HourlyData is the hourly report's data for -json.
 func HourlyData(m Model) map[string]any {
-	return map[string]any{"hours": hoursJSON(m.HourlyHours())}
+	return map[string]any{"hours": hoursJSON(m.Hourly)}
 }
 
 // DaysData is the week and daily reports' data for -json.
@@ -135,6 +146,13 @@ func ClothingData(m Model) map[string]any {
 	}
 }
 
+func observedJSON(m Model) *ObservedJSON {
+	if m.Observed == nil {
+		return nil
+	}
+	return &ObservedJSON{Station: m.Observed.Station, Time: m.Observed.At.Format(time.RFC3339)}
+}
+
 // todayJSON is the first daily period, or nil when there is none.
 func todayJSON(m Model) *DayJSON {
 	if m.Today == nil {
@@ -154,7 +172,7 @@ func hoursJSON(hours []Hour) []HourJSON {
 
 func hourJSON(h Hour) HourJSON {
 	return HourJSON{
-		Time:        unixRFC3339(h.Point.Time),
+		Time:        h.Start.Format(time.RFC3339),
 		TempF:       h.TempF,
 		FeelsLikeF:  h.FeelsLikeF,
 		DewpointF:   h.DewpointF,
@@ -169,9 +187,9 @@ func hourJSON(h Hour) HourJSON {
 }
 
 func dayJSON(d Day) DayJSON {
-	return DayJSON{
+	out := DayJSON{
 		Name:         d.Point.PeriodName,
-		Start:        unixRFC3339(d.Point.Time),
+		Start:        d.Start.Format(time.RFC3339),
 		Night:        d.Night,
 		LowF:         d.Low,
 		HighF:        d.High,
@@ -185,6 +203,11 @@ func dayJSON(d Day) DayJSON {
 		PressureInHg: d.PressureInHg,
 		VisibilityMi: d.VisibilityMi,
 	}
+	if d.Sun != nil {
+		rise, set := d.Sun.Rise.Format(time.RFC3339), d.Sun.Set.Format(time.RFC3339)
+		out.Sunrise, out.Sunset = &rise, &set
+	}
+	return out
 }
 
 // alertsJSON is null when the alerts request failed, so a script can tell "could not
@@ -197,7 +220,7 @@ func alertsJSON(m Model) []AlertJSON {
 	for _, a := range m.Alerts {
 		out = append(out, AlertJSON{
 			Event:       a.Title,
-			Onset:       optionalTime(a.Time),
+			Onset:       optionalTime(a.Onset),
 			Expires:     optionalTime(a.Expires),
 			Description: a.Description,
 		})
@@ -217,7 +240,7 @@ func outfitFrom(m Model) OutfitJSON {
 	out := OutfitJSON{
 		Outfit:        m.Outfit.Outfit,
 		FeelsLikeLowF: m.OutfitLowF,
-		FeelsLikeAt:   optionalTime(m.Outfit.ColdestAt),
+		FeelsLikeAt:   optionalTime(unixOrZero(m.Outfit.ColdestAt, m.Now.Location())),
 		HighF:         m.OutfitHighF,
 		Until:         m.Outfit.Until.Format(time.RFC3339),
 		Accessories:   append([]string{}, m.Outfit.Accessories...),
@@ -229,15 +252,11 @@ func outfitFrom(m Model) OutfitJSON {
 	return out
 }
 
-func unixRFC3339(t float64) string {
-	return time.Unix(int64(t), 0).Format(time.RFC3339)
-}
-
-// optionalTime formats a Unix time, or returns nil for 0 (missing).
-func optionalTime(t float64) *string {
-	if t <= 0 {
+// optionalTime formats a time, or returns nil for the zero time (missing).
+func optionalTime(t time.Time) *string {
+	if t.IsZero() {
 		return nil
 	}
-	s := unixRFC3339(t)
+	s := t.Format(time.RFC3339)
 	return &s
 }

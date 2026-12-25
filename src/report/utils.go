@@ -1,6 +1,7 @@
 package report
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -136,10 +137,15 @@ func FormatUntil(t, now time.Time) string {
 
 // clockAt formats t as "15:04", or "Mon 15:04" when it falls on a different day than ref.
 func clockAt(t, ref time.Time) string {
-	if t.YearDay() != ref.YearDay() || t.Year() != ref.Year() {
+	if !sameDate(t, ref) {
 		return t.Format("Mon 15:04")
 	}
-	return t.Format("15:04")
+	return t.Format(clockLayout)
+}
+
+// clockRange formats a span as clock times, e.g. "06:55-18:24".
+func clockRange(start, end time.Time) string {
+	return start.Format(clockLayout) + "-" + end.Format(clockLayout)
 }
 
 // AlertHeadline marks an alert title in plain ASCII, e.g. "! WINTER STORM WARNING".
@@ -150,9 +156,9 @@ func AlertHeadline(title string) string {
 
 // alertHeadlineWithWindow is an alert's headline followed by when it applies, e.g.
 // "! FROST ADVISORY | Wed 00:00-05:00 (starts in 4h)".
-func alertHeadlineWithWindow(a weather.Alert, now time.Time) string {
+func alertHeadlineWithWindow(a Alert, now time.Time) string {
 	headline := AlertHeadline(a.Title)
-	if window := FormatAlertWindow(unixOrZero(a.Time), unixOrZero(a.Expires), now); window != "" {
+	if window := FormatAlertWindow(a.Onset, a.Expires, now); window != "" {
 		headline += " | " + window
 	}
 	return headline
@@ -212,12 +218,12 @@ func FormatAlertWindow(onset, expires, now time.Time) string {
 	return fmt.Sprintf("%s (starts in %s)", window, FormatDuration(onset.Sub(now)))
 }
 
-// unixOrZero converts a Unix timestamp to a time, mapping 0 (missing) to the zero time.
-func unixOrZero(t float64) time.Time {
+// unixOrZero converts a Unix timestamp to a time in loc, mapping 0 (missing) to the zero time.
+func unixOrZero(t float64, loc *time.Location) time.Time {
 	if t <= 0 {
 		return time.Time{}
 	}
-	return time.Unix(int64(t), 0)
+	return time.Unix(int64(t), 0).In(loc)
 }
 
 // FormatDuration renders a positive duration compactly: "45m", "4h", "2d".
@@ -230,6 +236,20 @@ func FormatDuration(d time.Duration) string {
 	default:
 		return fmt.Sprintf("%dd", int(d.Hours()/24))
 	}
+}
+
+// Location is the forecast's time zone. When the zone is missing or unknown to this
+// system, it is fallback, with an error that says why.
+func Location(w weather.Forecast, fallback *time.Location) (*time.Location, error) {
+	// LoadLocation("") would mean UTC.
+	if w.Timezone == "" {
+		return fallback, errors.New("the forecast has no time zone")
+	}
+	loc, err := time.LoadLocation(w.Timezone)
+	if err != nil {
+		return fallback, err
+	}
+	return loc, nil
 }
 
 // DropPast removes what a forecast has outlived by now: expired alerts, daily periods that
@@ -249,13 +269,9 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 	}
 	w.Alerts = alerts
 
-	// AirNow dates are the location's, so "today" is too. LoadLocation("") would mean UTC.
-	if w.Timezone != "" {
-		if loc, err := time.LoadLocation(w.Timezone); err == nil {
-			now = now.In(loc)
-		}
-	}
-	today := now.Format("2006-01-02")
+	// AirNow dates are the location's, so "today" is too. Without a zone, now's will do.
+	loc, _ := Location(w, now.Location())
+	today := now.In(loc).Format("2006-01-02")
 	var current []air.Forecast
 	for _, f := range a {
 		if strings.TrimSpace(f.DateForecast) >= today {

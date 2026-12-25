@@ -4,19 +4,35 @@ import (
 	"fmt"
 )
 
+// hoursPerDay is the most rows a table can have before a clock time could repeat.
+const hoursPerDay = 24
+
 func WeatherHourly(r *Renderer, m Model) {
-	fmt.Fprintln(r.Out, r.Title("Hourly Summary"))
-	hoursTable(r, m.HourlyHours(), true)
+	title := "Hourly Summary"
+	if m.HourlyDay != nil {
+		title += ": " + m.HourlyDay.Format("Mon Jan 2")
+	}
+	fmt.Fprintln(r.Out, r.Title(title))
+
+	if len(m.Hourly) == 0 {
+		fmt.Fprintln(r.Out, "No hourly forecast for that time; it covers about the next 6 days.")
+		return
+	}
+	hoursTable(r, m.Hourly, true)
 }
 
 // hoursTable prints one row per hour. Insights' Next Few Hours and the hourly report share it,
 // so both use the same columns in the same order; detail adds dewpoint and humidity.
-// Precip and Gust columns appear only when some hour has a value.
+// Precip and Gust columns appear only when some hour has a value, and a Day column only
+// when the hours run past a day.
 func hoursTable(r *Renderer, hours []Hour, detail bool) {
-	showPrecip, showGust := anyPrecip(hours), anyGustHours(hours)
+	showDay, showPrecip, showGust := len(hours) > hoursPerDay, anyPrecip(hours), anyGustHours(hours)
 
 	// Units live in the second header row so cells hold bare numbers and the table fits 80 columns.
 	cols := []Column{{Name: "Time"}, {Name: "Temp", Unit: temperatureUnit}, {Name: "Feels", Unit: temperatureUnit}}
+	if showDay {
+		cols = append([]Column{{Name: "Day"}}, cols...)
+	}
 	if detail {
 		cols = append(cols, Column{Name: "Dew", Unit: temperatureUnit})
 	}
@@ -34,7 +50,7 @@ func hoursTable(r *Renderer, hours []Hour, detail bool) {
 
 	// Leave conditions blank when unchanged from the row above, so changes stand out.
 	rows := make([][]string, 0, len(hours))
-	prevConditions := ""
+	prevConditions, prevDay := "", ""
 	for _, h := range hours {
 		conditions := h.Point.Summary
 		if h.Point.Summary == prevConditions {
@@ -46,6 +62,16 @@ func hoursTable(r *Renderer, hours []Hour, detail bool) {
 			r.FormatTime(h.Point.Time),
 			fmt.Sprintf("%.0f", h.TempF),
 			fmt.Sprintf("%.0f", h.FeelsLikeF),
+		}
+		if showDay {
+			// Like conditions, the day shows only when it changes.
+			day := h.Start.Format("Mon")
+			cell := day
+			if day == prevDay {
+				cell = ""
+			}
+			prevDay = day
+			row = append([]string{cell}, row...)
 		}
 		if detail {
 			dewpoint := 0.0

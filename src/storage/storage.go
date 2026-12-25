@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"os"
@@ -33,6 +34,20 @@ const (
 type Config struct {
 	AirNowAPIKey   string `json:"airnowapikey"`
 	DefaultZipCode string `json:"defaultzipcode,omitempty"`
+	// Places names zip codes, so -zip=home works like -zip=05401.
+	Places map[string]string `json:"places,omitempty"`
+	// Comfort is what the outside report counts as comfortable.
+	Comfort comfort.Limits `json:"comfort"`
+}
+
+// Place returns the zip code saved under name, ignoring case.
+func (c Config) Place(name string) (string, bool) {
+	for place, zip := range c.Places {
+		if strings.EqualFold(place, name) {
+			return zip, true
+		}
+	}
+	return "", false
 }
 
 // AppConfig holds runtime configuration for the application.
@@ -49,6 +64,20 @@ func (a AppConfig) ConfigFile() string { return filepath.Join(a.ConfigDir, Confi
 
 // CacheFile is the path of a cached file such as SavedWeatherFileName.
 func (a AppConfig) CacheFile(name string) string { return filepath.Join(a.CacheDir, name) }
+
+// ipCacheDir holds the forecast for the IP-based location.
+const ipCacheDir = "ip"
+
+// ForLocation returns the config with its cache directory narrowed to one location: a zip
+// code, or the IP-based location when zip is empty. Each location's forecast is kept
+// separately, so switching between places does not discard the other's.
+func (a AppConfig) ForLocation(zip string) AppConfig {
+	if zip == "" {
+		zip = ipCacheDir
+	}
+	a.CacheDir = filepath.Join(a.CacheDir, zip)
+	return a
+}
 
 // APICallInfo contains metadata to determine validity of last API call.
 // It is written after the forecasts it describes, so finding it means they are complete.
@@ -105,7 +134,7 @@ func Capture(prompt string) string {
 // CreateConfig writes a new config file at path holding the AirNow API key.
 // The file is 0600 because it holds the key.
 func CreateConfig(path, anak string) error {
-	return saveJSON(path, Config{AirNowAPIKey: anak}, 0600)
+	return saveJSON(path, Config{AirNowAPIKey: anak, Comfort: comfort.Defaults()}, 0600)
 }
 
 // loadJSON reads a cached file. A missing or unreadable cache is an error for the caller
@@ -133,13 +162,16 @@ func LoadCallInfo(path string) (APICallInfo, error) { return loadJSON[APICallInf
 
 // GetConfig loads API keys and settings from the config file.
 func GetConfig(path string) (Config, error) {
-	var config Config
+	config := Config{Comfort: comfort.Defaults()} // the file overrides what it names
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return config, fmt.Errorf("reading config file: %w", err)
 	}
 	if err := json.Unmarshal(b, &config); err != nil {
 		return config, fmt.Errorf("config file %s is not valid JSON (%v); fix it, or delete it to run setup again", Tilde(path), err)
+	}
+	if err := config.Comfort.Validate(); err != nil {
+		return config, fmt.Errorf("config file %s: %w", Tilde(path), err)
 	}
 	config.AirNowAPIKey = strings.TrimSpace(config.AirNowAPIKey)
 	return config, nil
@@ -164,6 +196,7 @@ func InitializeAppConfig() (AppConfig, error) {
 	if err := os.MkdirAll(appConfig.CacheDir, 0755); err != nil {
 		return appConfig, fmt.Errorf("creating cache directory: %w", err)
 	}
+	removeCacheFiles(appConfig.CacheDir) // left by versions that cached one location
 
 	configFile := appConfig.ConfigFile()
 	if _, err := os.Stat(configFile); os.IsNotExist(err) {
@@ -199,12 +232,18 @@ func migrateLegacyConfig(configFile string) (bool, error) {
 	if err := writeFileAtomic(configFile, data, 0600); err != nil {
 		return false, fmt.Errorf("moving config from %s: %w", Tilde(legacy), err)
 	}
-	for _, name := range []string{ConfigFileName, SavedWeatherFileName, SavedAirFileName, SavedCallFileName} {
-		os.Remove(filepath.Join(legacy, name))
-	}
+	os.Remove(filepath.Join(legacy, ConfigFileName))
+	removeCacheFiles(legacy)
 	os.Remove(legacy) // fails, harmlessly, if the user kept other files there
 	fmt.Fprintf(os.Stderr, "Note: moved config from %s to %s\n", Tilde(legacy), Tilde(configFile))
 	return true, nil
+}
+
+// removeCacheFiles deletes the cached forecast directly in dir, if there is one.
+func removeCacheFiles(dir string) {
+	for _, name := range []string{SavedWeatherFileName, SavedAirFileName, SavedCallFileName} {
+		os.Remove(filepath.Join(dir, name))
+	}
 }
 
 // UpdateDefaultZipCode saves the zip code as the default in the config file at path.
@@ -223,6 +262,9 @@ func UpdateDefaultZipCode(path string, zipCode string) error {
 // fails or is interrupted midway leaves no cache, rather than one that pairs a location
 // with another place's forecast.
 func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast, callTime time.Time) error {
+	if err := os.MkdirAll(a.CacheDir, 0755); err != nil {
+		return err
+	}
 	callFile := a.CacheFile(SavedCallFileName)
 	if err := os.Remove(callFile); err != nil && !os.IsNotExist(err) {
 		return err

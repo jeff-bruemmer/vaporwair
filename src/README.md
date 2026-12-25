@@ -8,6 +8,10 @@ Contains the data structures and utilities for retrieving forecasts from the Air
 
 Decides whether a saved forecast may serve a run: fresh, stale, or a miss.
 
+## comfort
+
+Finds the most comfortable stretch of hours to be outside, given limits from the config file.
+
 ## dialer
 
 Sends every API request, with a timeout, and rewrites network failures for people (naming the host, never the URL, which can carry an API key).
@@ -23,6 +27,10 @@ Formats data from API calls into specific reports for display in terminal.
 ## storage
 
 Reads and writes the config file and the forecast cache, in the XDG config and cache directories. Every write is atomic.
+
+## sun
+
+Computes sunrise and sunset from coordinates and a date.
 
 ## weather
 

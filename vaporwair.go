@@ -1,6 +1,7 @@
 package main
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -13,6 +14,7 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/storage"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"io"
+	"maps"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -21,6 +23,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // forecast time zones, for systems without a zone database
+	"unicode"
 )
 
 // version is printed by -version and sent in the User-Agent.
@@ -41,12 +45,13 @@ type reportSpec struct {
 var reports = []reportSpec{
 	{"insights", "Today's forecast, what to wear, and the next few hours", report.InsightsReport, report.InsightsData},
 	{"summary", "A few lines: now, high and low, outfit, air, and alerts", report.Summary, report.SummaryData},
-	{"hourly", "Hour by hour for the next 12 hours", report.WeatherHourly, report.HourlyData},
+	{"hourly", "Hour by hour: the next 12 hours, or -hours or -day", report.WeatherHourly, report.HourlyData},
 	{"week", "One line per day for the next 7 days", report.WeatherWeek, report.DaysData},
 	{"daily", "Every NOAA field for each of the next 7 days", report.WeatherDaily, report.DaysData},
 	{"alerts", "Active weather alerts and warnings", report.WeatherAlertsReport, report.AlertsData},
 	{"air", "Air quality forecast by pollutant", report.AirQuality, report.AirData},
 	{"clothing", "What to wair, with the full outfit scale", report.ClothingReport, report.ClothingData},
+	{"outside", "Best time to be outside each day, within your comfort limits", report.OutsideReport, report.OutsideData},
 }
 
 // selected is the report this run prints.
@@ -60,6 +65,19 @@ var refresh bool
 var jsonOutput bool
 var showVersion bool
 
+// alertStatus makes the exit status say whether alerts are active, for scripts.
+var alertStatus bool
+
+// Exit statuses for -exit-code. Others are 0 for success, 1 for a failure, 2 for a usage
+// error, and 130 for Ctrl-C.
+const (
+	exitAlertActive   = 3
+	exitAlertsUnknown = 4
+)
+
+// hourRange is which hours the hourly report shows.
+var hourRange report.HourRange
+
 // clearDefault is set by -default=ip: clear the saved default and use IP-based location.
 var clearDefault bool
 
@@ -67,7 +85,10 @@ var clearDefault bool
 const ipZip = "ip"
 
 // options are the flags shown in usage, in order.
-var options = []string{"zip", "default", "current", "refresh", "json", "version"}
+var options = []string{"zip", "default", "current", "refresh", "json", "hours", "day", "exit-code", "version"}
+
+// optionArgs names the value each option takes in usage; the rest are switches.
+var optionArgs = map[string]string{"zip": "CODE", "default": "CODE", "hours": "N", "day": "DAY"}
 
 // notes collects non-fatal warnings raised while fetching.
 // They're printed to stderr after the report so they don't garble the spinner line.
@@ -157,8 +178,8 @@ func getIPGeoData() (geolocation.Coordinates, error) {
 	return geolocation.FormatCoordinates(geoData), nil
 }
 
-// zipCoordinates returns a zip code's coordinates. When the last forecast was fetched for
-// the same zip, it reuses the coordinates saved with it rather than looking them up again.
+// zipCoordinates returns a zip code's coordinates. When a forecast was already saved for
+// the zip, it reuses the coordinates saved with it rather than looking them up again.
 func zipCoordinates(appConfig storage.AppConfig, zip string) (geolocation.Coordinates, error) {
 	pc, err := storage.LoadCallInfo(appConfig.CacheFile(storage.SavedCallFileName))
 	if err == nil && !pc.ByIP && pc.Coordinates.Zip == zip && pc.Coordinates.Latitude != "" && pc.Coordinates.Longitude != "" {
@@ -279,11 +300,14 @@ func PrintNotes() {
 // main prints a short error, or the full usage for -help.
 func newFlagSet() *flag.FlagSet {
 	fs := flag.NewFlagSet("vaporwair", flag.ContinueOnError)
-	fs.StringVar(&zipCode, "zip", "", "Weather for a US zip code, this once")
-	fs.StringVar(&defaultZip, "default", "", "Make a zip code your default location (-default=ip clears it)")
+	fs.StringVar(&zipCode, "zip", "", "Weather for a US zip code or saved place, this once")
+	fs.StringVar(&defaultZip, "default", "", "Make a zip code or place your default (-default=ip clears it)")
 	fs.BoolVar(&useCurrentLocation, "current", false, "Use IP-based location this once")
 	fs.BoolVar(&refresh, "refresh", false, "Skip the 5-minute cache and fetch fresh forecasts")
 	fs.BoolVar(&jsonOutput, "json", false, "Print the report's data as JSON")
+	fs.IntVar(&hourRange.Count, "hours", 0, fmt.Sprintf("Hours the hourly report shows (1-%d; default %d)", report.MaxHours, report.DefaultHourlyLimit))
+	fs.StringVar(&hourRange.Day, "day", "", "Day the hourly report shows: today, tomorrow, or a weekday")
+	fs.BoolVar(&alertStatus, "exit-code", false, fmt.Sprintf("Exit %d if an alert is active, %d if alerts can't be checked", exitAlertActive, exitAlertsUnknown))
 	fs.BoolVar(&showVersion, "version", false, "Print the version")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
@@ -301,6 +325,7 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, ex := range [][2]string{
 		{"vaporwair", "Today's forecast for your location"},
 		{"vaporwair hourly -zip=10001", "The next 12 hours in New York, this once"},
+		{"vaporwair hourly -day=sat", "Saturday, hour by hour"},
 		{"vaporwair -default=05401", "Make Burlington, VT your default location"},
 		{"vaporwair summary -json", "The summary as JSON, for scripts"},
 	} {
@@ -320,14 +345,14 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, name := range options {
 		f := fs.Lookup(name)
 		arg := ""
-		if name == "zip" || name == "default" {
-			arg = " CODE"
+		if a, ok := optionArgs[name]; ok {
+			arg = " " + a
 		}
 		fmt.Fprintf(w, "  %-14s %s\n", "-"+name+arg, f.Usage)
 	}
 	fmt.Fprintln(w)
 	if dir, err := storage.ConfigDir(); err == nil {
-		fmt.Fprintf(w, "Config: %s (AirNow API key, default zip)\n", storage.Tilde(filepath.Join(dir, storage.ConfigFileName)))
+		fmt.Fprintf(w, "Config: %s (API key, places, comfort limits)\n", storage.Tilde(filepath.Join(dir, storage.ConfigFileName)))
 	}
 	fmt.Fprintf(w, "Docs and issues: %s\n", docsURL)
 }
@@ -362,7 +387,7 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now t
 		forecast []air.Forecast
 		note     string // non-empty when AirNow failed; reported, not fatal
 	}
-	weatherChan := make(chan weather.Forecast)
+	weatherChan := make(chan weather.Forecast, 1)
 	airChan := make(chan airResult, 1)
 	errChan := make(chan error, 2)
 
@@ -414,20 +439,102 @@ func loadCachedForecasts(p cache.Cache, req cache.Request, now time.Time, allowS
 	return entry, ok
 }
 
+// source is where a loaded forecast came from.
+type source int
+
+const (
+	fetched source = iota
+	fromCache
+	fromStaleCache // expired, but fetching failed
+)
+
+// loaded is the forecast a run shows and where it came from.
+type loaded struct {
+	cache.Entry
+	source source
+}
+
+// cachedAt is when a cached forecast was saved, or the zero time for a fetched one.
+func (l loaded) cachedAt() time.Time {
+	if l.source == fetched {
+		return time.Time{}
+	}
+	return l.Call.Time
+}
+
+// stale reports whether the forecast is an expired one, shown because fetching failed.
+func (l loaded) stale() bool { return l.source == fromStaleCache }
+
+// locationCache is the store for the location a forecast was fetched for, which is the IP
+// location when a default zip code fell back to it.
+func locationCache(appConfig storage.AppConfig, call storage.APICallInfo) cache.DiskStore {
+	zip := call.Coordinates.Zip
+	if call.ByIP {
+		zip = ""
+	}
+	return cache.DiskStore{AppConfig: appConfig.ForLocation(zip)}
+}
+
+// load returns the forecast for a request: the cached one while it is fresh, else a
+// fetched one, else, when fetching fails, the last one saved. An older forecast beats no
+// forecast; the header marks it offline.
+func load(appConfig storage.AppConfig, req request, now time.Time) (loaded, error) {
+	appConfig = appConfig.ForLocation(req.Zip)
+	policy := cache.Policy{Store: cache.DiskStore{AppConfig: appConfig}}
+	if entry, ok := loadCachedForecasts(policy, req.Request, now, false); ok {
+		return loaded{entry, fromCache}, nil
+	}
+
+	entry, err := fetch(appConfig, req, now)
+	if err == nil {
+		return loaded{entry, fetched}, nil
+	}
+	if entry, ok := loadCachedForecasts(policy, req.Request, now, true); ok {
+		notes = append(notes, fmt.Sprintf("Showing the last saved forecast: %v", err))
+		return loaded{entry, fromStaleCache}, nil
+	}
+	return loaded{}, err
+}
+
+// fetch locates the request and fetches its forecasts, with a spinner while it waits.
+func fetch(appConfig storage.AppConfig, req request, now time.Time) (cache.Entry, error) {
+	startSpinner("Fetching forecast...")
+	defer exitOnInterrupt(stopSpinner)()
+	defer func() { stopSpinner() }()
+
+	coordinates, byIP, err := GetCoordinates(appConfig, req)
+	if err != nil {
+		return cache.Entry{}, err
+	}
+	wf, af, err := fetchForecasts(coordinates, appConfig.Config, now)
+	if err != nil {
+		return cache.Entry{}, err
+	}
+	call := storage.APICallInfo{Time: time.Now(), Coordinates: coordinates, ByIP: byIP}
+	return cache.Entry{Call: call, Weather: wf, Air: af}, nil
+}
+
 // render prints the header, the selected report, and any notes; with -json, the report's
-// data instead of its text. A zero cachedAt means the forecast was just fetched; stale
-// marks an expired cache.
-func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast) {
-	wf, af = report.DropPast(wf, af, t)
-	m := report.Build(wf, af, r.Formatter)
+// data instead of its text. Every time shown is in the forecast's time zone.
+// It returns the model it printed.
+func render(r *report.Renderer, t time.Time, f loaded, settings report.Settings) report.Model {
+	loc, err := report.Location(f.Weather, t.Location())
+	if err != nil {
+		notes = append(notes, fmt.Sprintf("Times are in this computer's time zone, not the forecast's: %v", err))
+	}
+	t = t.In(loc)
+	r.Formatter = r.Formatter.In(loc)
+	wf, af := report.DropPast(f.Weather, f.Air, t)
+	m := report.BuildWith(wf, af, r.Formatter, settings)
 	if jsonOutput {
-		printJSON(r, t, c, cachedAt, stale, byIP, m)
+		printJSON(r, t, f, m)
 	} else {
-		PrintHeader(r, t, c, cachedAt, stale, byIP)
+		PrintHeader(r, t, f.Call.Coordinates, f.cachedAt(), f.stale(), f.Call.ByIP)
 		selected.run(r, m)
 	}
 	r.Flush()
 	PrintNotes()
+	return m
 }
 
 // locationJSON is the "location" object in -json output.
@@ -441,18 +548,19 @@ type locationJSON struct {
 
 // printJSON prints the selected report's data with what the header would say:
 // where, when, and whether it came from the cache.
-func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, m report.Model) {
+func printJSON(r *report.Renderer, t time.Time, f loaded, m report.Model) {
 	data := selected.data(m)
 	data["report"] = selected.name
 	data["generated_at"] = t.Format(time.RFC3339)
 	data["cached_at"] = nil
-	if !cachedAt.IsZero() {
-		data["cached_at"] = cachedAt.Format(time.RFC3339)
+	if cachedAt := f.cachedAt(); !cachedAt.IsZero() {
+		data["cached_at"] = cachedAt.In(t.Location()).Format(time.RFC3339)
 	}
-	data["offline"] = stale
+	data["offline"] = f.stale()
+	c := f.Call.Coordinates
 	lat, _ := strconv.ParseFloat(c.Latitude, 64)
 	lon, _ := strconv.ParseFloat(c.Longitude, 64)
-	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: byIP}
+	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: f.Call.ByIP}
 
 	out, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
@@ -528,7 +636,43 @@ func selectReport(fs *flag.FlagSet, args []string) (reportSpec, error) {
 			return reportSpec{}, fmt.Errorf("choose one report; unexpected argument %q", fs.Arg(0))
 		}
 	}
+	if err := checkHourFlags(fs, spec); err != nil {
+		return reportSpec{}, err
+	}
 	return spec, checkLocationFlags(fs)
+}
+
+// hourlyReport is the only report -hours and -day apply to.
+const hourlyReport = "hourly"
+
+// checkHourFlags validates -hours and -day.
+func checkHourFlags(fs *flag.FlagSet, spec reportSpec) error {
+	given := givenFlags(fs)
+	if !given["hours"] && !given["day"] {
+		return nil
+	}
+	if spec.name != hourlyReport {
+		return fmt.Errorf("-hours and -day are for the %s report: vaporwair %s -day=tomorrow", hourlyReport, hourlyReport)
+	}
+	if given["hours"] && given["day"] {
+		return errors.New("choose one range: -hours or -day")
+	}
+	if given["hours"] && (hourRange.Count < 1 || hourRange.Count > report.MaxHours) {
+		return fmt.Errorf("-hours must be from 1 to %d", report.MaxHours)
+	}
+	if given["day"] {
+		if _, err := report.ParseDay(hourRange.Day, time.Now()); err != nil {
+			return fmt.Errorf("-day: %w", err)
+		}
+	}
+	return nil
+}
+
+// givenFlags is the set of flags on the command line.
+func givenFlags(fs *flag.FlagSet) map[string]bool {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	return given
 }
 
 // reportFlags maps report-like flags (-s, -w, -alerts) to the report of that name. Reports
@@ -560,16 +704,57 @@ func reportFlagHint(args []string, err error) error {
 	return err
 }
 
+// isPlaceName reports whether a location is a saved place's name rather than a zip code.
+func isPlaceName(location string) bool {
+	return location != "" && unicode.IsLetter([]rune(location)[0])
+}
+
+// checkZipOrPlace validates a zip code. A place name passes: resolvePlace checks it once
+// the config is loaded.
+func checkZipOrPlace(location string) error {
+	if isPlaceName(location) {
+		return nil
+	}
+	return geolocation.ValidateZip(location)
+}
+
+// resolvePlace returns the zip code for a location: a saved place's, or the location
+// itself when it is not a place name.
+func resolvePlace(config storage.Config, location string) (string, error) {
+	if !isPlaceName(location) {
+		return location, nil
+	}
+	zip, ok := config.Place(location)
+	if !ok {
+		names := slices.Sorted(maps.Keys(config.Places))
+		if len(names) == 0 {
+			return "", hintError{fmt.Errorf("unknown place %q; no places are saved", location),
+				`Add one to the config file: "places": {"` + location + `": "05401"}`}
+		}
+		return "", fmt.Errorf("unknown place %q (places: %s)", location, strings.Join(names, ", "))
+	}
+	if err := geolocation.ValidateZip(zip); err != nil {
+		return "", fmt.Errorf("place %q in the config file: %w", location, err)
+	}
+	return zip, nil
+}
+
+// resolvePlaces replaces place names given to -zip and -default with their zip codes.
+func resolvePlaces(config storage.Config) error {
+	var zipErr, defaultErr error
+	zipCode, zipErr = resolvePlace(config, zipCode)
+	defaultZip, defaultErr = resolvePlace(config, defaultZip)
+	return cmp.Or(zipErr, defaultErr)
+}
+
 // checkLocationFlags validates -zip and -default before anything is fetched or saved.
 func checkLocationFlags(fs *flag.FlagSet) error {
-	given := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-
+	given := givenFlags(fs)
 	if given["zip"] {
 		if strings.EqualFold(zipCode, ipZip) {
 			return errors.New("-zip takes a zip code; use -current for IP location, or -default=ip to clear your default")
 		}
-		if err := geolocation.ValidateZip(zipCode); err != nil {
+		if err := checkZipOrPlace(zipCode); err != nil {
 			return fmt.Errorf("-zip: %w", err)
 		}
 		if useCurrentLocation {
@@ -579,7 +764,7 @@ func checkLocationFlags(fs *flag.FlagSet) error {
 	if given["default"] {
 		if strings.EqualFold(defaultZip, ipZip) {
 			defaultZip, clearDefault = "", true
-		} else if err := geolocation.ValidateZip(defaultZip); err != nil {
+		} else if err := checkZipOrPlace(defaultZip); err != nil {
 			return fmt.Errorf("-default: %w", err)
 		}
 	}
@@ -642,6 +827,19 @@ func reportNames() string {
 	return strings.Join(names, ", ")
 }
 
+// alertExitCode is the exit status for -exit-code. A stale forecast can show that an alert
+// is active, but not that none is, since one may have been issued after it was saved.
+func alertExitCode(m report.Model, stale bool) int {
+	switch {
+	case len(m.Alerts) > 0:
+		return exitAlertActive
+	case m.AlertsUnavailable || stale:
+		return exitAlertsUnknown
+	default:
+		return 0
+	}
+}
+
 // main orchestrates the application flow: setup, caching, fetching, and reporting.
 func main() {
 	t := time.Now()
@@ -668,46 +866,25 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
+	if err := resolvePlaces(appConfig.Config); err != nil {
+		fatal(err)
+	}
 	savedDefault := appConfig.Config.DefaultZipCode
 	applyDefaultFlag(&appConfig)
 
-	req := resolveRequest(appConfig)
-	store := cache.DiskStore{AppConfig: appConfig}
-	policy := cache.Policy{Store: store}
-
-	// Serve from cache when it is fresh and for the requested location
-	if entry, ok := loadCachedForecasts(policy, req.Request, t, false); ok {
-		render(r, t, entry.Call.Coordinates, entry.Call.Time, false, entry.Call.ByIP, entry.Weather, entry.Air)
-		saveDefaultZip(appConfig.ConfigFile(), savedDefault)
-		return
-	}
-
-	// Cache miss or expired - fetch new forecasts
-	startSpinner("Fetching forecast...")
-	restoreInterrupt := exitOnInterrupt(stopSpinner)
-	coordinates, byIP, err := GetCoordinates(appConfig, req)
-	var wf weather.Forecast
-	var af []air.Forecast
-	if err == nil {
-		wf, af, err = fetchForecasts(coordinates, appConfig.Config, t)
-	}
-	stopSpinner()
-	restoreInterrupt()
+	f, err := load(appConfig, resolveRequest(appConfig), t)
 	if err != nil {
-		// An older forecast beats no forecast; the header marks it offline.
-		if entry, ok := loadCachedForecasts(policy, req.Request, t, true); ok {
-			notes = append(notes, fmt.Sprintf("Showing the last saved forecast: %v", err))
-			render(r, t, entry.Call.Coordinates, entry.Call.Time, true, entry.Call.ByIP, entry.Weather, entry.Air)
-			saveDefaultZip(appConfig.ConfigFile(), savedDefault)
-			return
-		}
 		fatal(err)
 	}
-
-	render(r, t, coordinates, time.Time{}, false, byIP, wf, af)
-	savedAt := time.Now()
-	if err := store.Save(cache.Entry{Call: storage.APICallInfo{Time: savedAt, Coordinates: coordinates, ByIP: byIP}, Weather: wf, Air: af}); err != nil {
-		fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
+	m := render(r, t, f, report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
+	// Saved after printing, so the report never waits on the disk.
+	if f.source == fetched {
+		if err := locationCache(appConfig, f.Call).Save(f.Entry); err != nil {
+			fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
+		}
 	}
 	saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+	if alertStatus {
+		os.Exit(alertExitCode(m, f.stale()))
+	}
 }

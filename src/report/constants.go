@@ -1,5 +1,8 @@
 package report
 
+// clockLayout is how reports show a time of day.
+const clockLayout = "15:04"
+
 // Temperature thresholds for "feels like" display
 const (
 	// FeelsLikeDiffThreshold is the temperature difference (in °F) at which

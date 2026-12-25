@@ -8,6 +8,8 @@ import (
 )
 
 // Formatter is the clock and the value formatting that reports and their data share.
+// The clock's location is the forecast's, so every time a report shows is local to the
+// place it describes, not to the computer running it.
 // It has no writer: a Renderer adds output around it.
 type Formatter struct {
 	now func() time.Time
@@ -24,15 +26,36 @@ func NewFormatter(now func() time.Time) Formatter {
 // Now is the formatter's notion of the current time.
 func (f Formatter) Now() time.Time { return f.now() }
 
+// In returns the formatter with its clock in loc.
+func (f Formatter) In(loc *time.Location) Formatter {
+	return Formatter{now: func() time.Time { return f.now().In(loc) }}
+}
+
+// Time converts a Unix time to a time in the clock's location.
+func (f Formatter) Time(t float64) time.Time {
+	return time.Unix(int64(t), 0).In(f.now().Location())
+}
+
 // Round rounds a float64 to the nearest integer value.
-func (f Formatter) Round(v float64) float64 { return math.Round(v) }
+func (f Formatter) Round(v float64) float64 { return round(v, 0) }
+
+// round rounds v to places decimals. It never returns the negative zero that math.Round
+// gives for values just below 0, which would print as "-0".
+func round(v float64, places int) float64 {
+	p := math.Pow10(places)
+	r := math.Round(v*p) / p
+	if r == 0 {
+		return 0
+	}
+	return r
+}
 
 // ToPercent converts a decimal fraction to a percent.
 func (f Formatter) ToPercent(fraction float64) float64 { return fraction * 100 }
 
 // FormatTime formats a Unix time as clock time.
 func (f Formatter) FormatTime(t float64) string {
-	return time.Unix(int64(t), 0).Format("15:04")
+	return f.Time(t).Format(clockLayout)
 }
 
 // AddPeriod adds a period to the end of s if one is not present.

@@ -43,9 +43,12 @@ func resetOptions(t *testing.T) {
 	t.Helper()
 	oldZip, oldDefault, oldClear, oldCurrent, oldRefresh := zipCode, defaultZip, clearDefault, useCurrentLocation, refresh
 	oldJSON, oldVersion, oldNotes, oldSelected := jsonOutput, showVersion, notes, selected
+	oldHours := hourRange
 	zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = "", "", false, false, false
+	hourRange = report.HourRange{}
 	jsonOutput, showVersion, notes, selected = false, false, nil, reports[0]
 	t.Cleanup(func() {
+		hourRange = oldHours
 		zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = oldZip, oldDefault, oldClear, oldCurrent, oldRefresh
 		jsonOutput, showVersion, notes, selected = oldJSON, oldVersion, oldNotes, oldSelected
 	})
@@ -199,6 +202,13 @@ func TestSelectReport(t *testing.T) {
 		{[]string{"-zip=ip"}, "", "", errAny},
 		{[]string{"-zip=05401", "-current"}, "", "", errAny},
 		{[]string{"-default=123"}, "", "", errAny},
+		{[]string{"hourly", "-hours=48"}, "hourly", "", nil},
+		{[]string{"hourly", "-day=Wed"}, "hourly", "", nil},
+		{[]string{"hourly", "-hours=0"}, "", "", errAny},
+		{[]string{"hourly", "-hours=999"}, "", "", errAny},
+		{[]string{"hourly", "-day=someday"}, "", "", errAny},
+		{[]string{"hourly", "-day=wed", "-hours=4"}, "", "", errAny},
+		{[]string{"week", "-day=wed"}, "", "", errAny},
 		{[]string{"-default=05401", "-zip=10001"}, "insights", "10001", nil},
 	}
 	for _, c := range cases {
@@ -348,21 +358,23 @@ func TestPrintJSON(t *testing.T) {
 	c := geolocation.Coordinates{Latitude: "44.4759", Longitude: "-73.2121", City: "Burlington", Zip: "05401"}
 
 	reportKeys := map[string][]string{
-		"insights": {"now", "today", "outfit", "hours", "alerts", "aqi_today"},
-		"summary":  {"now", "today", "outfit", "alerts", "aqi_today"},
+		"insights": {"now", "observed", "today", "outfit", "hours", "alerts", "aqi_today"},
+		"summary":  {"now", "observed", "today", "outfit", "alerts", "aqi_today"},
 		"hourly":   {"hours"},
 		"week":     {"days"},
 		"daily":    {"days"},
 		"alerts":   {"alerts"},
 		"air":      {"air"},
 		"clothing": {"outfit", "hours"},
+		"outside":  {"windows"},
 	}
 	for _, spec := range reports {
 		resetOptions(t)
 		selected, jsonOutput = spec, true
 		var buf bytes.Buffer
 		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
-		render(r, now, c, now.Add(-time.Minute), false, false, w, nil)
+		call := storage.APICallInfo{Time: now.Add(-time.Minute), Coordinates: c}
+		render(r, now, loaded{cache.Entry{Call: call, Weather: w}, fromCache}, report.DefaultSettings())
 		out := buf.String()
 
 		var got map[string]any
@@ -384,6 +396,89 @@ func TestPrintJSON(t *testing.T) {
 		}
 		if loc, _ := got["location"].(map[string]any); loc["zip"] != "05401" || loc["latitude"] != 44.4759 {
 			t.Errorf("%s -json location = %v", spec.name, got["location"])
+		}
+	}
+}
+
+// Falling back to the computer's time zone is never silent.
+func TestRenderNotesUnknownTimezone(t *testing.T) {
+	now := time.Now().Truncate(time.Hour)
+	for zone, wantNotes := range map[string]int{"America/Los_Angeles": 0, "Nowhere/Land": 1, "": 1} {
+		resetOptions(t)
+		w := weather.Forecast{Timezone: zone}
+		w.Hourly.Data = []weather.DataPoint{{Time: float64(now.Unix()), Temperature: 50}}
+		w.Daily.Data = []weather.DataPoint{{Time: float64(now.Unix()), PeriodName: "Today", TemperatureMax: 60}}
+		r := report.NewRenderer(io.Discard, report.MaxReportWidth, time.Now, false)
+		captureOutput(t, &os.Stderr, func() {
+			render(r, now, loaded{cache.Entry{Weather: w}, fetched}, report.DefaultSettings())
+		})
+		if len(notes) != wantNotes {
+			t.Errorf("zone %q: notes = %q, want %d", zone, notes, wantNotes)
+		}
+	}
+}
+
+// Place names resolve to their zip codes, whatever their case; others name the fix.
+func TestResolvePlaces(t *testing.T) {
+	config := storage.Config{Places: map[string]string{"Home": "05401", "work": "10001", "bad": "123"}}
+	resetOptions(t)
+	if _, err := selectReport(newFlagSet(), []string{"-zip=home", "-default=work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolvePlaces(config); err != nil || zipCode != "05401" || defaultZip != "10001" {
+		t.Errorf("resolved zip %q default %q, %v", zipCode, defaultZip, err)
+	}
+	for location, want := range map[string]string{"hom": "Home, bad, work", "bad": "must be 5 digits"} {
+		if _, err := resolvePlace(config, location); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("resolvePlace(%q) error = %v, want it to contain %q", location, err, want)
+		}
+	}
+	if zip, err := resolvePlace(storage.Config{}, "90210"); err != nil || zip != "90210" {
+		t.Errorf("a zip code should pass through: %q, %v", zip, err)
+	}
+}
+
+// Each location keeps its own forecast, so switching places does not refetch.
+func TestLoadServesEachLocation(t *testing.T) {
+	resetOptions(t)
+	appConfig := storage.AppConfig{CacheDir: t.TempDir()}
+	now := time.Now()
+	calls := []storage.APICallInfo{
+		{Time: now, Coordinates: geolocation.Coordinates{City: "Burlington", Zip: "05401"}},
+		{Time: now, Coordinates: geolocation.Coordinates{City: "New York", Zip: "10001"}},
+		{Time: now, Coordinates: geolocation.Coordinates{City: "Beverly Hills", Zip: "10001"}, ByIP: true},
+	}
+	for _, call := range calls {
+		if err := locationCache(appConfig, call).Save(cache.Entry{Call: call}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for zip, city := range map[string]string{"05401": "Burlington", "10001": "New York", "": "Beverly Hills"} {
+		got, err := load(appConfig, request{Request: cache.Request{Zip: zip}}, now)
+		if err != nil || got.source != fromCache || got.Call.Coordinates.City != city {
+			t.Errorf("load(%q) = %+v, %v; want %s from the cache", zip, got.Call, err, city)
+		}
+	}
+}
+
+// "Could not check" must never look like "no alerts" to a script.
+func TestAlertExitCode(t *testing.T) {
+	active := report.Model{Alerts: []report.Alert{{Title: "Frost Advisory"}}}
+	tests := []struct {
+		name  string
+		model report.Model
+		stale bool
+		want  int
+	}{
+		{"none", report.Model{}, false, 0},
+		{"active", active, false, exitAlertActive},
+		{"active offline", active, true, exitAlertActive},
+		{"check failed", report.Model{AlertsUnavailable: true}, false, exitAlertsUnknown},
+		{"none offline", report.Model{}, true, exitAlertsUnknown},
+	}
+	for _, tt := range tests {
+		if got := alertExitCode(tt.model, tt.stale); got != tt.want {
+			t.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
 		}
 	}
 }

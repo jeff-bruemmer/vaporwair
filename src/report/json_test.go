@@ -95,10 +95,10 @@ func TestJSONReadsModel(t *testing.T) {
 	m := Build(w, a, jsonFormatter())
 
 	hours := HourlyData(m)["hours"].([]HourJSON)
-	if len(hours) != len(m.HourlyHours()) {
-		t.Fatalf("JSON has %d hours, model has %d", len(hours), len(m.HourlyHours()))
+	if len(hours) != len(m.Hourly) {
+		t.Fatalf("JSON has %d hours, model has %d", len(hours), len(m.Hourly))
 	}
-	for i, h := range m.HourlyHours() {
+	for i, h := range m.Hourly {
 		if hours[i].TempF != h.TempF || hours[i].DewpointF != h.DewpointF || hours[i].GustMph != h.GustMph {
 			t.Errorf("hour %d JSON = %+v, model = %+v", i, hours[i], h)
 		}

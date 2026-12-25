@@ -2,12 +2,22 @@ package report
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
+	"github.com/jeff-bruemmer/vaporwair/src/sun"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
+
+// Settings are the choices a run makes about what its reports show.
+type Settings struct {
+	Hours   HourRange
+	Comfort comfort.Limits
+}
+
+// DefaultSettings are the settings when the command line and config say nothing.
+func DefaultSettings() Settings { return Settings{Comfort: comfort.Defaults()} }
 
 // Model is one run's forecast resolved once: the hour in progress, the days and hours
 // each report shows, the outfit window, air quality, and alerts. Text and JSON read the
@@ -17,8 +27,16 @@ type Model struct {
 	Today   *Day
 	Days    []Day
 	Current Hour
-	Hours   []Hour
-	Next    []Hour
+	// Observed is the station reading Current is based on, or nil when Current is the
+	// forecast for this hour.
+	Observed *Observed
+	// Forecast is every hour from the one in progress.
+	Forecast []Hour
+	Next     []Hour
+	// Hourly is what the hourly report shows. HourlyDay is the date it was asked for, or
+	// nil when it was asked for a count of hours.
+	Hourly    []Hour
+	HourlyDay *time.Time
 
 	Outfit           ClothingRecommendation
 	OutfitLowF       float64
@@ -27,18 +45,35 @@ type Model struct {
 	OutfitPrecip     float64
 	OutfitPrecipType string
 
+	// Comfort is what Outings are judged against.
+	Comfort comfort.Limits
+	Outings []Outing
+
 	Air       []AirRow
 	AQI       *AQI
 	AirStatus string
 
-	Alerts            []weather.Alert
+	Alerts            []Alert
 	AlertsUnavailable bool
+}
+
+// Alert is one active NWS alert. A zero Onset or Expires means NOAA gave none.
+type Alert struct {
+	Title, Description string
+	Onset, Expires     time.Time
+}
+
+// Observed says which station measured the current conditions, and when.
+type Observed struct {
+	Station string
+	At      time.Time
 }
 
 // Day is one daily period with the values both reports show. High is nil for a night
 // period, which has no daytime high. Missing NOAA values stay nil.
 type Day struct {
 	Point        weather.DataPoint
+	Start        time.Time
 	Night        bool
 	High         *float64
 	Low          float64
@@ -50,12 +85,23 @@ type Day struct {
 	DewpointF    *float64
 	PressureInHg *float64
 	VisibilityMi *float64
+	// Sun is nil when the sun does not rise or set that date, or the place is unknown.
+	Sun *Daylight
 }
+
+// Daylight is one date's sunrise and sunset.
+type Daylight struct {
+	Rise, Set time.Time
+}
+
+// String is the daylight hours, e.g. "06:55-18:24".
+func (d Daylight) String() string { return clockRange(d.Rise, d.Set) }
 
 // Hour is one hourly forecast with rounded temperatures and wind, and nil where NOAA
 // reported no dewpoint or gust.
 type Hour struct {
 	Point       weather.DataPoint
+	Start       time.Time
 	TempF       float64
 	FeelsLikeF  float64
 	DewpointF   *float64
@@ -81,22 +127,35 @@ type AQI struct {
 	Category  string
 }
 
-// Build resolves a forecast into the model the text and JSON adapters both read. It
-// asks the formatter for the time once and for the formatting it applies.
+// Build is BuildWith the default settings.
 func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
+	return BuildWith(w, a, fm, DefaultSettings())
+}
+
+// BuildWith resolves a forecast into the model the text and JSON adapters both read. It
+// asks the formatter for the time once and for the formatting it applies.
+func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) Model {
 	now := fm.Now()
 	win := NewWindow(w, now)
-	m := Model{Now: now}
+	m := Model{Now: now, Comfort: s.Comfort}
 
-	m.Current = newHour(fm, win.Current())
-	for _, h := range win.FromCurrent() {
-		m.Hours = append(m.Hours, newHour(fm, h))
+	current := win.Current()
+	if w.Observed.Current(now) {
+		current = w.Observed.Over(current)
+		m.Observed = &Observed{Station: w.Observed.Station, At: fm.Time(w.Observed.Time)}
 	}
+	m.Current = newHour(fm, current)
+	for _, h := range win.FromCurrent() {
+		m.Forecast = append(m.Forecast, newHour(fm, h))
+	}
+	m.Hourly, m.HourlyDay = s.Hours.resolve(m.Forecast, now)
 	for _, h := range win.Upcoming(DefaultMaxHours) {
 		m.Next = append(m.Next, newHour(fm, h))
 	}
 	for _, d := range Limit(w.Daily.Data, 7) {
-		m.Days = append(m.Days, newDay(fm, d))
+		day := newDay(fm, d)
+		day.Sun = daylightOn(w, day.Start)
+		m.Days = append(m.Days, day)
 	}
 	if len(m.Days) > 0 {
 		today := m.Days[0]
@@ -112,6 +171,8 @@ func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
 	}
 	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(fm, w, outfitRaw)
 
+	m.Outings = outings(w, m.Forecast, s.Comfort)
+
 	for _, f := range a {
 		row := AirRow{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}
 		if f.AQI >= 0 {
@@ -125,7 +186,14 @@ func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
 	}
 	m.AirStatus = airQualityStatus(a)
 
-	m.Alerts = w.Alerts
+	for _, a := range w.Alerts {
+		m.Alerts = append(m.Alerts, Alert{
+			Title:       a.Title,
+			Description: a.Description,
+			Onset:       unixOrZero(a.Time, now.Location()),
+			Expires:     unixOrZero(a.Expires, now.Location()),
+		})
+	}
 	m.AlertsUnavailable = w.AlertsUnavailable
 	return m
 }
@@ -151,11 +219,6 @@ func windString(speed float64, dir string, gust *float64, withFrom bool) string 
 	return s
 }
 
-// HourlyHours is what the hourly report shows: the hour in progress and the next ones.
-func (m Model) HourlyHours() []Hour {
-	return m.Hours[:min(len(m.Hours), DefaultHourlyLimit)]
-}
-
 // airQualityStatus explains a missing AQI: a category without a number yet, or no data.
 func airQualityStatus(a []air.Forecast) string {
 	if len(a) == 0 {
@@ -173,9 +236,25 @@ func airQualityStatus(a []air.Forecast) string {
 	return "forecast not yet available"
 }
 
+// hasCoordinates reports whether the forecast says where it is for. 0, 0 is open ocean.
+func hasCoordinates(w weather.Forecast) bool { return w.Latitude != 0 || w.Longitude != 0 }
+
+// daylightOn returns the sunrise and sunset on date at the forecast's coordinates.
+func daylightOn(w weather.Forecast, date time.Time) *Daylight {
+	if !hasCoordinates(w) {
+		return nil
+	}
+	rise, set, ok := sun.Times(w.Latitude, w.Longitude, date)
+	if !ok {
+		return nil
+	}
+	return &Daylight{Rise: rise, Set: set}
+}
+
 func newHour(f Formatter, p weather.DataPoint) Hour {
 	return Hour{
 		Point:       p,
+		Start:       f.Time(p.Time),
 		TempF:       f.Round(p.Temperature),
 		FeelsLikeF:  f.Round(p.ApparentTemperature),
 		DewpointF:   reported(p.DewPoint, 0),
@@ -190,6 +269,7 @@ func newHour(f Formatter, p weather.DataPoint) Hour {
 func newDay(f Formatter, p weather.DataPoint) Day {
 	d := Day{
 		Point:        p,
+		Start:        f.Time(p.Time),
 		Night:        !p.HasDaytimeHigh(),
 		Low:          f.Round(p.TemperatureMin),
 		PrecipPct:    f.Round(f.ToPercent(p.PrecipProbability)),
@@ -214,7 +294,6 @@ func reported(v float64, places int) *float64 {
 	if v == 0 {
 		return nil
 	}
-	p := math.Pow10(places)
-	r := math.Round(v*p) / p
+	r := round(v, places)
 	return &r
 }
