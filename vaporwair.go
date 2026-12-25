@@ -462,6 +462,9 @@ func (l loaded) cachedAt() time.Time {
 	return l.Call.Time
 }
 
+// stale reports whether the forecast is an expired one, shown because fetching failed.
+func (l loaded) stale() bool { return l.source == fromStaleCache }
+
 // locationCache is the store for the location a forecast was fetched for, which is the IP
 // location when a default zip code fell back to it.
 func locationCache(appConfig storage.AppConfig, call storage.APICallInfo) cache.DiskStore {
@@ -512,22 +515,21 @@ func fetch(appConfig storage.AppConfig, req request, now time.Time) (cache.Entry
 }
 
 // render prints the header, the selected report, and any notes; with -json, the report's
-// data instead of its text. A zero cachedAt means the forecast was just fetched; stale
-// marks an expired cache. Every time shown is in the forecast's time zone.
+// data instead of its text. Every time shown is in the forecast's time zone.
 // It returns the model it printed.
-func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast, settings report.Settings) report.Model {
-	loc, err := report.Location(wf, t.Location())
+func render(r *report.Renderer, t time.Time, f loaded, settings report.Settings) report.Model {
+	loc, err := report.Location(f.Weather, t.Location())
 	if err != nil {
 		notes = append(notes, fmt.Sprintf("Times are in this computer's time zone, not the forecast's: %v", err))
 	}
 	t = t.In(loc)
 	r.Formatter = r.Formatter.In(loc)
-	wf, af = report.DropPast(wf, af, t)
+	wf, af := report.DropPast(f.Weather, f.Air, t)
 	m := report.BuildWith(wf, af, r.Formatter, settings)
 	if jsonOutput {
-		printJSON(r, t, c, cachedAt, stale, byIP, m)
+		printJSON(r, t, f, m)
 	} else {
-		PrintHeader(r, t, c, cachedAt, stale, byIP)
+		PrintHeader(r, t, f.Call.Coordinates, f.cachedAt(), f.stale(), f.Call.ByIP)
 		selected.run(r, m)
 	}
 	r.Flush()
@@ -546,18 +548,19 @@ type locationJSON struct {
 
 // printJSON prints the selected report's data with what the header would say:
 // where, when, and whether it came from the cache.
-func printJSON(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, m report.Model) {
+func printJSON(r *report.Renderer, t time.Time, f loaded, m report.Model) {
 	data := selected.data(m)
 	data["report"] = selected.name
 	data["generated_at"] = t.Format(time.RFC3339)
 	data["cached_at"] = nil
-	if !cachedAt.IsZero() {
+	if cachedAt := f.cachedAt(); !cachedAt.IsZero() {
 		data["cached_at"] = cachedAt.In(t.Location()).Format(time.RFC3339)
 	}
-	data["offline"] = stale
+	data["offline"] = f.stale()
+	c := f.Call.Coordinates
 	lat, _ := strconv.ParseFloat(c.Latitude, 64)
 	lon, _ := strconv.ParseFloat(c.Longitude, 64)
-	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: byIP}
+	data["location"] = locationJSON{City: c.City, Zip: c.Zip, Latitude: lat, Longitude: lon, ByIP: f.Call.ByIP}
 
 	out, err := json.MarshalIndent(data, "", "  ")
 	if err != nil {
@@ -873,8 +876,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	m := render(r, t, f.Call.Coordinates, f.cachedAt(), f.source == fromStaleCache, f.Call.ByIP, f.Weather, f.Air,
-		report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
+	m := render(r, t, f, report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
 	// Saved after printing, so the report never waits on the disk.
 	if f.source == fetched {
 		if err := locationCache(appConfig, f.Call).Save(f.Entry); err != nil {
@@ -883,6 +885,6 @@ func main() {
 	}
 	saveDefaultZip(appConfig.ConfigFile(), savedDefault)
 	if alertStatus {
-		os.Exit(alertExitCode(m, f.source == fromStaleCache))
+		os.Exit(alertExitCode(m, f.stale()))
 	}
 }

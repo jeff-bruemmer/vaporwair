@@ -22,38 +22,41 @@ type Outing struct {
 
 // outings finds each day's best stretch in hours. Days with none are left out: today
 // once it is too late, or a day with too little daylight.
-func outings(fm Formatter, w weather.Forecast, hours []Hour, limits comfort.Limits) []Outing {
+func outings(w weather.Forecast, hours []Hour, limits comfort.Limits) []Outing {
 	var found []Outing
 	for len(hours) > 0 {
 		date := hours[0].Start
-		var usable []weather.DataPoint
+		var usable []Hour
+		var judged []comfort.Hour
 		i := 0
 		for ; i < len(hours) && sameDate(hours[i].Start, date); i++ {
+			h := hours[i]
 			// Judge an hour by its middle, so one that is mostly light counts.
-			middle := hours[i].Start.Add(30 * time.Minute)
+			middle := h.Start.Add(30 * time.Minute)
 			if !limits.Daylight || !hasCoordinates(w) || sun.IsUp(w.Latitude, w.Longitude, middle) {
-				usable = append(usable, hours[i].Point)
+				usable = append(usable, h)
+				judged = append(judged, comfort.Hour{Start: h.Start, FeelsLikeF: h.FeelsLikeF, PrecipPct: h.PrecipPct, WindMph: h.WindMph})
 			}
 		}
 		hours = hours[i:]
-		if best := limits.Best(usable); best != nil {
-			found = append(found, newOuting(fm, best, limits))
+		if start, end := limits.Best(judged); start < end {
+			found = append(found, newOuting(usable[start:end], limits.Issues(judged[start:end])))
 		}
 	}
 	return found
 }
 
-func newOuting(fm Formatter, hours []weather.DataPoint, limits comfort.Limits) Outing {
-	first := newHour(fm, hours[0])
+// newOuting sums up a stretch of at least one hour.
+func newOuting(hours []Hour, issues []string) Outing {
+	first, last := hours[0], hours[len(hours)-1]
 	o := Outing{
 		Start:      first.Start,
-		End:        fm.Time(hours[len(hours)-1].Time).Add(time.Hour),
+		End:        last.Start.Add(time.Hour),
 		FeelsLowF:  first.FeelsLikeF,
 		FeelsHighF: first.FeelsLikeF,
-		Issues:     limits.Issues(hours),
+		Issues:     issues,
 	}
-	for _, p := range hours {
-		h := newHour(fm, p)
+	for _, h := range hours {
 		o.FeelsLowF = min(o.FeelsLowF, h.FeelsLikeF)
 		o.FeelsHighF = max(o.FeelsHighF, h.FeelsLikeF)
 		o.PrecipPct = max(o.PrecipPct, h.PrecipPct)
@@ -85,7 +88,7 @@ func OutsideReport(r *Renderer, m Model) {
 			}
 			rows = append(rows, []string{
 				o.Start.Format("Mon"),
-				o.Start.Format("15:04") + "-" + o.End.Format("15:04"),
+				clockRange(o.Start, o.End),
 				feels,
 				fmt.Sprintf("%.0f", o.PrecipPct),
 				fmt.Sprintf("%.0f", o.WindMph),
@@ -95,7 +98,7 @@ func OutsideReport(r *Renderer, m Model) {
 		NewLayout(cols, rows, r.Width).Write(r.Out)
 	}
 	fmt.Fprintln(r.Out)
-	fmt.Fprintln(r.Out, strings.Join(r.WrapText(limitsLine(m.Settings.Comfort), r.Width), "\n"))
+	fmt.Fprintln(r.Out, strings.Join(r.WrapText(limitsLine(m.Comfort), r.Width), "\n"))
 }
 
 // limitsLine says what the verdicts are judged against.

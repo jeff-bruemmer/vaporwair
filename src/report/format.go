@@ -55,7 +55,7 @@ func (f Formatter) ToPercent(fraction float64) float64 { return fraction * 100 }
 
 // FormatTime formats a Unix time as clock time.
 func (f Formatter) FormatTime(t float64) string {
-	return f.Time(t).Format("15:04")
+	return f.Time(t).Format(clockLayout)
 }
 
 // AddPeriod adds a period to the end of s if one is not present.

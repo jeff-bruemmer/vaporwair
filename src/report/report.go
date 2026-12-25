@@ -135,7 +135,7 @@ func conditionFields(r *Renderer, m Model) {
 		fmt.Fprintf(r.TW, formatString, "Air Quality", aqi)
 	}
 	if m.Observed != nil {
-		fmt.Fprintf(r.TW, formatString, "Observed", fmt.Sprintf("%s at %s", m.Observed.Station, m.Observed.At.Format("15:04")))
+		fmt.Fprintf(r.TW, formatString, "Observed", fmt.Sprintf("%s at %s", m.Observed.Station, m.Observed.At.Format(clockLayout)))
 	}
 }
 

@@ -29,6 +29,17 @@ func TestOutside(t *testing.T) {
 		t.Errorf("outside report:\n%s", out)
 	}
 
+	// 39.6F is shown as 40F, the lowest comfortable temperature, so it is judged as 40F.
+	for i := range w.Hourly.Data {
+		w.Hourly.Data[i].ApparentTemperature = 39.6
+	}
+	if got := build().Outings[0]; len(got.Issues) != 0 {
+		t.Errorf("39.6F issues = %v, want none", got.Issues)
+	}
+	for i := range w.Hourly.Data {
+		w.Hourly.Data[i].ApparentTemperature = 60
+	}
+
 	limits.Daylight = false
 	if m := build(); m.Outings[0].Start.Hour() != 21 {
 		t.Errorf("without the daylight limit, tonight counts: %+v", m.Outings[0])

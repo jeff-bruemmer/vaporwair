@@ -241,7 +241,7 @@ func ClothingReport(r *Renderer, m Model) {
 	if rec.ColdestAt > 0 {
 		coldest += " at " + r.FormatTime(rec.ColdestAt)
 	}
-	fmt.Fprintf(r.TW, "Until %s:\tup to %.0f%s, %s\n", rec.Until.Format("15:04"), m.OutfitHighF, temperatureUnit, coldest)
+	fmt.Fprintf(r.TW, "Until %s:\tup to %.0f%s, %s\n", rec.Until.Format(clockLayout), m.OutfitHighF, temperatureUnit, coldest)
 	r.TW.Flush()
 	fmt.Fprintln(r.Out)
 
@@ -300,7 +300,7 @@ func ClothingReport(r *Renderer, m Model) {
 	fmt.Fprintln(r.Out)
 	fmt.Fprintln(r.Out, r.Title("Precipitation"))
 	hours := m.OutfitHours
-	until := rec.Until.Format("15:04")
+	until := rec.Until.Format(clockLayout)
 	if m.OutfitPrecip > 0 {
 		fmt.Fprintf(r.TW, "Until %s:\t%.0f%% chance of %s\n", until, m.OutfitPrecip, m.OutfitPrecipType)
 		peak := false

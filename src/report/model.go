@@ -23,17 +23,20 @@ func DefaultSettings() Settings { return Settings{Comfort: comfort.Defaults()} }
 // each report shows, the outfit window, air quality, and alerts. Text and JSON read the
 // same values, so neither adapter chooses what a fact means.
 type Model struct {
-	Settings Settings
-	Now      time.Time
-	Today    *Day
-	Days     []Day
-	Current  Hour
+	Now     time.Time
+	Today   *Day
+	Days    []Day
+	Current Hour
 	// Observed is the station reading Current is based on, or nil when Current is the
 	// forecast for this hour.
 	Observed *Observed
 	// Forecast is every hour from the one in progress.
 	Forecast []Hour
 	Next     []Hour
+	// Hourly is what the hourly report shows. HourlyDay is the date it was asked for, or
+	// nil when it was asked for a count of hours.
+	Hourly    []Hour
+	HourlyDay *time.Time
 
 	Outfit           ClothingRecommendation
 	OutfitLowF       float64
@@ -42,14 +45,22 @@ type Model struct {
 	OutfitPrecip     float64
 	OutfitPrecipType string
 
+	// Comfort is what Outings are judged against.
+	Comfort comfort.Limits
 	Outings []Outing
 
 	Air       []AirRow
 	AQI       *AQI
 	AirStatus string
 
-	Alerts            []weather.Alert
+	Alerts            []Alert
 	AlertsUnavailable bool
+}
+
+// Alert is one active NWS alert. A zero Onset or Expires means NOAA gave none.
+type Alert struct {
+	Title, Description string
+	Onset, Expires     time.Time
 }
 
 // Observed says which station measured the current conditions, and when.
@@ -84,7 +95,7 @@ type Daylight struct {
 }
 
 // String is the daylight hours, e.g. "06:55-18:24".
-func (d Daylight) String() string { return d.Rise.Format("15:04") + "-" + d.Set.Format("15:04") }
+func (d Daylight) String() string { return clockRange(d.Rise, d.Set) }
 
 // Hour is one hourly forecast with rounded temperatures and wind, and nil where NOAA
 // reported no dewpoint or gust.
@@ -126,7 +137,7 @@ func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
 func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) Model {
 	now := fm.Now()
 	win := NewWindow(w, now)
-	m := Model{Settings: s, Now: now}
+	m := Model{Now: now, Comfort: s.Comfort}
 
 	current := win.Current()
 	if w.Observed.Current(now) {
@@ -137,6 +148,7 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 	for _, h := range win.FromCurrent() {
 		m.Forecast = append(m.Forecast, newHour(fm, h))
 	}
+	m.Hourly, m.HourlyDay = s.Hours.resolve(m.Forecast, now)
 	for _, h := range win.Upcoming(DefaultMaxHours) {
 		m.Next = append(m.Next, newHour(fm, h))
 	}
@@ -159,7 +171,7 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 	}
 	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(fm, w, outfitRaw)
 
-	m.Outings = outings(fm, w, m.Forecast, s.Comfort)
+	m.Outings = outings(w, m.Forecast, s.Comfort)
 
 	for _, f := range a {
 		row := AirRow{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}
@@ -174,7 +186,14 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 	}
 	m.AirStatus = airQualityStatus(a)
 
-	m.Alerts = w.Alerts
+	for _, a := range w.Alerts {
+		m.Alerts = append(m.Alerts, Alert{
+			Title:       a.Title,
+			Description: a.Description,
+			Onset:       unixOrZero(a.Time, now.Location()),
+			Expires:     unixOrZero(a.Expires, now.Location()),
+		})
+	}
 	m.AlertsUnavailable = w.AlertsUnavailable
 	return m
 }
@@ -198,11 +217,6 @@ func windString(speed float64, dir string, gust *float64, withFrom bool) string 
 		s += fmt.Sprintf(" (gusts %.0f)", *gust)
 	}
 	return s
-}
-
-// HourlyHours is what the hourly report shows: the hours its settings select.
-func (m Model) HourlyHours() []Hour {
-	return m.Settings.Hours.selectHours(m.Forecast, m.Now)
 }
 
 // airQualityStatus explains a missing AQI: a category without a number yet, or no data.

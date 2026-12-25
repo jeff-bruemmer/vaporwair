@@ -1,6 +1,7 @@
 package report
 
 import (
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -25,11 +26,7 @@ func TestParseDay(t *testing.T) {
 
 // longForecast is n mild hours starting at start.
 func longForecast(start time.Time, n int) weather.Forecast {
-	temps := make([]float64, n)
-	for i := range temps {
-		temps[i] = 60
-	}
-	return hourlyForecast(start, temps...)
+	return hourlyForecast(start, slices.Repeat([]float64{60}, n)...)
 }
 
 func TestHourlyRange(t *testing.T) {
@@ -39,11 +36,11 @@ func TestHourlyRange(t *testing.T) {
 		return m, captureAt(t, now, func(r *Renderer) { WeatherHourly(r, m) })
 	}
 
-	if m, out := hourly(HourRange{Count: 48}); len(m.HourlyHours()) != 48 || strings.Count(out, "Wed") != 1 || !strings.Contains(out, "Thu") {
+	if m, out := hourly(HourRange{Count: 48}); len(m.Hourly) != 48 || strings.Count(out, "Wed") != 1 || !strings.Contains(out, "Thu") {
 		t.Errorf("48 hours should name each day once:\n%s", out)
 	}
 	m, out := hourly(HourRange{Day: "wed"})
-	hours := m.HourlyHours()
+	hours := m.Hourly
 	if len(hours) != 24 || hours[0].Start.Hour() != 0 || !strings.Contains(out, "HOURLY SUMMARY: WED OCT 7") {
 		t.Errorf("wed has %d hours:\n%s", len(hours), out)
 	}

@@ -112,7 +112,7 @@ func SummaryData(m Model) map[string]any {
 
 // HourlyData is the hourly report's data for -json.
 func HourlyData(m Model) map[string]any {
-	return map[string]any{"hours": hoursJSON(m.HourlyHours())}
+	return map[string]any{"hours": hoursJSON(m.Hourly)}
 }
 
 // DaysData is the week and daily reports' data for -json.
@@ -220,8 +220,8 @@ func alertsJSON(m Model) []AlertJSON {
 	for _, a := range m.Alerts {
 		out = append(out, AlertJSON{
 			Event:       a.Title,
-			Onset:       optionalTime(a.Time, m.Now.Location()),
-			Expires:     optionalTime(a.Expires, m.Now.Location()),
+			Onset:       optionalTime(a.Onset),
+			Expires:     optionalTime(a.Expires),
 			Description: a.Description,
 		})
 	}
@@ -240,7 +240,7 @@ func outfitFrom(m Model) OutfitJSON {
 	out := OutfitJSON{
 		Outfit:        m.Outfit.Outfit,
 		FeelsLikeLowF: m.OutfitLowF,
-		FeelsLikeAt:   optionalTime(m.Outfit.ColdestAt, m.Now.Location()),
+		FeelsLikeAt:   optionalTime(unixOrZero(m.Outfit.ColdestAt, m.Now.Location())),
 		HighF:         m.OutfitHighF,
 		Until:         m.Outfit.Until.Format(time.RFC3339),
 		Accessories:   append([]string{}, m.Outfit.Accessories...),
@@ -252,11 +252,11 @@ func outfitFrom(m Model) OutfitJSON {
 	return out
 }
 
-// optionalTime formats a Unix time in loc, or returns nil for 0 (missing).
-func optionalTime(t float64, loc *time.Location) *string {
-	if t <= 0 {
+// optionalTime formats a time, or returns nil for the zero time (missing).
+func optionalTime(t time.Time) *string {
+	if t.IsZero() {
 		return nil
 	}
-	s := time.Unix(int64(t), 0).In(loc).Format(time.RFC3339)
+	s := t.Format(time.RFC3339)
 	return &s
 }

@@ -5,6 +5,9 @@ import (
 	"time"
 )
 
+// alertTimeLayout is a full date and time with its zone, since alerts can span days.
+const alertTimeLayout = "Mon Jan 2, 15:04 MST"
+
 // WeatherAlertsReport displays a dedicated report for active weather alerts.
 // This shows all available NOAA alert fields including onset time and expiration.
 func WeatherAlertsReport(r *Renderer, m Model) {
@@ -31,24 +34,18 @@ func WeatherAlertsReport(r *Renderer, m Model) {
 
 		fmt.Fprintln(r.Out, AlertHeadline(alert.Title))
 
-		if alert.Time > 0 {
-			onsetTime := r.Time(alert.Time)
-			fmt.Fprintf(r.TW, "Effective:\t%s\n", onsetTime.Format("Mon Jan 2, 15:04 MST"))
+		if !alert.Onset.IsZero() {
+			fmt.Fprintf(r.TW, "Effective:\t%s\n", alert.Onset.Format(alertTimeLayout))
 		}
-
-		if alert.Expires > 0 {
-			expiryTime := r.Time(alert.Expires)
-			fmt.Fprintf(r.TW, "Expires:\t%s\n", expiryTime.Format("Mon Jan 2, 15:04 MST"))
+		if !alert.Expires.IsZero() {
+			fmt.Fprintf(r.TW, "Expires:\t%s\n", alert.Expires.Format(alertTimeLayout))
 		}
 
 		// Before onset, count down to the start; once in effect, to the end
-		now := m.Now
-		if onset := unixOrZero(alert.Time, now.Location()); onset.After(now) {
-			fmt.Fprintf(r.TW, "Starts In:\t%s\n", hoursMinutes(onset.Sub(now)))
-		} else if alert.Expires > 0 {
-			if left := r.Time(alert.Expires).Sub(now); left > 0 {
-				fmt.Fprintf(r.TW, "Time Remaining:\t%s\n", hoursMinutes(left))
-			}
+		if alert.Onset.After(m.Now) {
+			fmt.Fprintf(r.TW, "Starts In:\t%s\n", hoursMinutes(alert.Onset.Sub(m.Now)))
+		} else if alert.Expires.After(m.Now) {
+			fmt.Fprintf(r.TW, "Time Remaining:\t%s\n", hoursMinutes(alert.Expires.Sub(m.Now)))
 		}
 
 		printAlertSections(r, alert.Description, "Time Remaining:")

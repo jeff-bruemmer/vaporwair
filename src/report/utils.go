@@ -137,10 +137,15 @@ func FormatUntil(t, now time.Time) string {
 
 // clockAt formats t as "15:04", or "Mon 15:04" when it falls on a different day than ref.
 func clockAt(t, ref time.Time) string {
-	if t.YearDay() != ref.YearDay() || t.Year() != ref.Year() {
+	if !sameDate(t, ref) {
 		return t.Format("Mon 15:04")
 	}
-	return t.Format("15:04")
+	return t.Format(clockLayout)
+}
+
+// clockRange formats a span as clock times, e.g. "06:55-18:24".
+func clockRange(start, end time.Time) string {
+	return start.Format(clockLayout) + "-" + end.Format(clockLayout)
 }
 
 // AlertHeadline marks an alert title in plain ASCII, e.g. "! WINTER STORM WARNING".
@@ -151,9 +156,9 @@ func AlertHeadline(title string) string {
 
 // alertHeadlineWithWindow is an alert's headline followed by when it applies, e.g.
 // "! FROST ADVISORY | Wed 00:00-05:00 (starts in 4h)".
-func alertHeadlineWithWindow(a weather.Alert, now time.Time) string {
+func alertHeadlineWithWindow(a Alert, now time.Time) string {
 	headline := AlertHeadline(a.Title)
-	if window := FormatAlertWindow(unixOrZero(a.Time, now.Location()), unixOrZero(a.Expires, now.Location()), now); window != "" {
+	if window := FormatAlertWindow(a.Onset, a.Expires, now); window != "" {
 		headline += " | " + window
 	}
 	return headline

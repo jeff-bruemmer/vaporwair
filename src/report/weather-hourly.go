@@ -9,19 +9,16 @@ const hoursPerDay = 24
 
 func WeatherHourly(r *Renderer, m Model) {
 	title := "Hourly Summary"
-	if name := m.Settings.Hours.Day; name != "" {
-		if day, err := ParseDay(name, m.Now); err == nil {
-			title += ": " + day.Format("Mon Jan 2")
-		}
+	if m.HourlyDay != nil {
+		title += ": " + m.HourlyDay.Format("Mon Jan 2")
 	}
 	fmt.Fprintln(r.Out, r.Title(title))
 
-	hours := m.HourlyHours()
-	if len(hours) == 0 {
+	if len(m.Hourly) == 0 {
 		fmt.Fprintln(r.Out, "No hourly forecast for that time; it covers about the next 6 days.")
 		return
 	}
-	hoursTable(r, hours, true)
+	hoursTable(r, m.Hourly, true)
 }
 
 // hoursTable prints one row per hour. Insights' Next Few Hours and the hourly report share it,

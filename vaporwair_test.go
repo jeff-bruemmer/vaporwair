@@ -373,7 +373,8 @@ func TestPrintJSON(t *testing.T) {
 		selected, jsonOutput = spec, true
 		var buf bytes.Buffer
 		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
-		render(r, now, c, now.Add(-time.Minute), false, false, w, nil, report.DefaultSettings())
+		call := storage.APICallInfo{Time: now.Add(-time.Minute), Coordinates: c}
+		render(r, now, loaded{cache.Entry{Call: call, Weather: w}, fromCache}, report.DefaultSettings())
 		out := buf.String()
 
 		var got map[string]any
@@ -409,7 +410,7 @@ func TestRenderNotesUnknownTimezone(t *testing.T) {
 		w.Daily.Data = []weather.DataPoint{{Time: float64(now.Unix()), PeriodName: "Today", TemperatureMax: 60}}
 		r := report.NewRenderer(io.Discard, report.MaxReportWidth, time.Now, false)
 		captureOutput(t, &os.Stderr, func() {
-			render(r, now, geolocation.Coordinates{}, time.Time{}, false, false, w, nil, report.DefaultSettings())
+			render(r, now, loaded{cache.Entry{Weather: w}, fetched}, report.DefaultSettings())
 		})
 		if len(notes) != wantNotes {
 			t.Errorf("zone %q: notes = %q, want %d", zone, notes, wantNotes)
@@ -462,7 +463,7 @@ func TestLoadServesEachLocation(t *testing.T) {
 
 // "Could not check" must never look like "no alerts" to a script.
 func TestAlertExitCode(t *testing.T) {
-	active := report.Model{Alerts: []weather.Alert{{Title: "Frost Advisory"}}}
+	active := report.Model{Alerts: []report.Alert{{Title: "Frost Advisory"}}}
 	tests := []struct {
 		name  string
 		model report.Model

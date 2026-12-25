@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 	"time"
@@ -40,18 +41,15 @@ func ParseDay(name string, now time.Time) (time.Time, error) {
 	return time.Time{}, fmt.Errorf("unknown day %q; use today, tomorrow, or a weekday such as wed", name)
 }
 
-// selectHours returns the hours in the range, from hours that start with the one in progress.
-func (hr HourRange) selectHours(hours []Hour, now time.Time) []Hour {
+// resolve returns the hours in the range, from hours that start with the one in progress,
+// and the date they are for when the range names a day.
+func (hr HourRange) resolve(hours []Hour, now time.Time) ([]Hour, *time.Time) {
 	if hr.Day == "" {
-		count := hr.Count
-		if count == 0 {
-			count = DefaultHourlyLimit
-		}
-		return hours[:min(len(hours), count)]
+		return hours[:min(len(hours), cmp.Or(hr.Count, DefaultHourlyLimit))], nil
 	}
 	day, err := ParseDay(hr.Day, now)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	var selected []Hour
 	for _, h := range hours {
@@ -59,7 +57,7 @@ func (hr HourRange) selectHours(hours []Hour, now time.Time) []Hour {
 			selected = append(selected, h)
 		}
 	}
-	return selected
+	return selected, &day
 }
 
 func sameDate(a, b time.Time) bool {
