@@ -2,7 +2,6 @@ package report
 
 import (
 	"fmt"
-	"math"
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
@@ -281,7 +280,6 @@ func reported(v float64, places int) *float64 {
 	if v == 0 {
 		return nil
 	}
-	p := math.Pow10(places)
-	r := math.Round(v*p) / p
+	r := round(v, places)
 	return &r
 }

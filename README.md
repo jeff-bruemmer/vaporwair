@@ -201,9 +201,9 @@ seen="$HOME/.cache/vaporwair-seen-alerts"
 report=$(vaporwair alerts -json -exit-code)
 case $? in
   0) rm -f "$seen" ;;
-  3) events=$(echo "$report" | jq -r '.alerts[].event')
+  3) events=$(printf '%s\n' "$report" | jq -r '.alerts[].event') || exit 1
      [ "$events" = "$(cat "$seen" 2>/dev/null)" ] && exit
-     echo "$events" > "$seen"
+     printf '%s\n' "$events" > "$seen"
      echo "Weather alert: $events" ;;
 esac
 ```

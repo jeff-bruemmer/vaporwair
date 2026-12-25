@@ -1,6 +1,7 @@
 package report
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"text/tabwriter"
@@ -232,17 +233,18 @@ func FormatDuration(d time.Duration) string {
 	}
 }
 
-// Location is the forecast's time zone, or fallback when it is missing or unknown to
-// this system. LoadLocation("") would mean UTC.
-func Location(w weather.Forecast, fallback *time.Location) *time.Location {
+// Location is the forecast's time zone. When the zone is missing or unknown to this
+// system, it is fallback, with an error that says why.
+func Location(w weather.Forecast, fallback *time.Location) (*time.Location, error) {
+	// LoadLocation("") would mean UTC.
 	if w.Timezone == "" {
-		return fallback
+		return fallback, errors.New("the forecast has no time zone")
 	}
 	loc, err := time.LoadLocation(w.Timezone)
 	if err != nil {
-		return fallback
+		return fallback, err
 	}
-	return loc
+	return loc, nil
 }
 
 // DropPast removes what a forecast has outlived by now: expired alerts, daily periods that
@@ -262,8 +264,9 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 	}
 	w.Alerts = alerts
 
-	// AirNow dates are the location's, so "today" is too.
-	today := now.In(Location(w, now.Location())).Format("2006-01-02")
+	// AirNow dates are the location's, so "today" is too. Without a zone, now's will do.
+	loc, _ := Location(w, now.Location())
+	today := now.In(loc).Format("2006-01-02")
 	var current []air.Forecast
 	for _, f := range a {
 		if strings.TrimSpace(f.DateForecast) >= today {

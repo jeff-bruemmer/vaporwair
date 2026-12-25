@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	_ "time/tzdata" // forecast time zones, for systems without a zone database
 	"unicode"
 )
 
@@ -515,7 +516,10 @@ func fetch(appConfig storage.AppConfig, req request, now time.Time) (cache.Entry
 // marks an expired cache. Every time shown is in the forecast's time zone.
 // It returns the model it printed.
 func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast, settings report.Settings) report.Model {
-	loc := report.Location(wf, t.Location())
+	loc, err := report.Location(wf, t.Location())
+	if err != nil {
+		notes = append(notes, fmt.Sprintf("Times are in this computer's time zone, not the forecast's: %v", err))
+	}
 	t = t.In(loc)
 	r.Formatter = r.Formatter.In(loc)
 	wf, af = report.DropPast(wf, af, t)

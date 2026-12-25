@@ -31,10 +31,20 @@ func Times(lat, lon float64, t time.Time) (rise, set time.Time, ok bool) {
 	return noon.Add(-half), noon.Add(half), true
 }
 
-// IsUp reports whether the sun is up at t.
+// IsUp reports whether the sun is up at t. It measures from the solar noon nearest t,
+// which can be on the date before or after: where solar noon is late, daylight runs past
+// midnight.
 func IsUp(lat, lon float64, t time.Time) bool {
 	noon, half := daylight(lat, lon, t)
-	return t.Sub(noon).Abs() < half
+	for _, days := range []int{-1, 1} {
+		n, h := daylight(lat, lon, t.AddDate(0, 0, days))
+		if t.Sub(n).Abs() < t.Sub(noon).Abs() {
+			noon, half = n, h
+		}
+	}
+	// Solar noons can be slightly over 24 hours apart, so polar day is its own case.
+	polarDay := half >= day/2
+	return polarDay || t.Sub(noon).Abs() < half
 }
 
 // daylight returns solar noon on t's date and half the length of its daylight: 0 in

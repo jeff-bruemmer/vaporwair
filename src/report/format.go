@@ -37,7 +37,18 @@ func (f Formatter) Time(t float64) time.Time {
 }
 
 // Round rounds a float64 to the nearest integer value.
-func (f Formatter) Round(v float64) float64 { return math.Round(v) }
+func (f Formatter) Round(v float64) float64 { return round(v, 0) }
+
+// round rounds v to places decimals. It never returns the negative zero that math.Round
+// gives for values just below 0, which would print as "-0".
+func round(v float64, places int) float64 {
+	p := math.Pow10(places)
+	r := math.Round(v*p) / p
+	if r == 0 {
+		return 0
+	}
+	return r
+}
 
 // ToPercent converts a decimal fraction to a percent.
 func (f Formatter) ToPercent(fraction float64) float64 { return fraction * 100 }

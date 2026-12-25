@@ -399,6 +399,24 @@ func TestPrintJSON(t *testing.T) {
 	}
 }
 
+// Falling back to the computer's time zone is never silent.
+func TestRenderNotesUnknownTimezone(t *testing.T) {
+	now := time.Now().Truncate(time.Hour)
+	for zone, wantNotes := range map[string]int{"America/Los_Angeles": 0, "Nowhere/Land": 1, "": 1} {
+		resetOptions(t)
+		w := weather.Forecast{Timezone: zone}
+		w.Hourly.Data = []weather.DataPoint{{Time: float64(now.Unix()), Temperature: 50}}
+		w.Daily.Data = []weather.DataPoint{{Time: float64(now.Unix()), PeriodName: "Today", TemperatureMax: 60}}
+		r := report.NewRenderer(io.Discard, report.MaxReportWidth, time.Now, false)
+		captureOutput(t, &os.Stderr, func() {
+			render(r, now, geolocation.Coordinates{}, time.Time{}, false, false, w, nil, report.DefaultSettings())
+		})
+		if len(notes) != wantNotes {
+			t.Errorf("zone %q: notes = %q, want %d", zone, notes, wantNotes)
+		}
+	}
+}
+
 // Place names resolve to their zip codes, whatever their case; others name the fix.
 func TestResolvePlaces(t *testing.T) {
 	config := storage.Config{Places: map[string]string{"Home": "05401", "work": "10001", "bad": "123"}}
