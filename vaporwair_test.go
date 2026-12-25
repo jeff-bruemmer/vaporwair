@@ -397,3 +397,46 @@ func TestPrintJSON(t *testing.T) {
 		}
 	}
 }
+
+// Place names resolve to their zip codes, whatever their case; others name the fix.
+func TestResolvePlaces(t *testing.T) {
+	config := storage.Config{Places: map[string]string{"Home": "05401", "work": "10001", "bad": "123"}}
+	resetOptions(t)
+	if _, err := selectReport(newFlagSet(), []string{"-zip=home", "-default=work"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := resolvePlaces(config); err != nil || zipCode != "05401" || defaultZip != "10001" {
+		t.Errorf("resolved zip %q default %q, %v", zipCode, defaultZip, err)
+	}
+	for location, want := range map[string]string{"hom": "Home, bad, work", "bad": "must be 5 digits"} {
+		if _, err := resolvePlace(config, location); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("resolvePlace(%q) error = %v, want it to contain %q", location, err, want)
+		}
+	}
+	if zip, err := resolvePlace(storage.Config{}, "90210"); err != nil || zip != "90210" {
+		t.Errorf("a zip code should pass through: %q, %v", zip, err)
+	}
+}
+
+// Each location keeps its own forecast, so switching places does not refetch.
+func TestLoadServesEachLocation(t *testing.T) {
+	resetOptions(t)
+	appConfig := storage.AppConfig{CacheDir: t.TempDir()}
+	now := time.Now()
+	calls := []storage.APICallInfo{
+		{Time: now, Coordinates: geolocation.Coordinates{City: "Burlington", Zip: "05401"}},
+		{Time: now, Coordinates: geolocation.Coordinates{City: "New York", Zip: "10001"}},
+		{Time: now, Coordinates: geolocation.Coordinates{City: "Beverly Hills", Zip: "10001"}, ByIP: true},
+	}
+	for _, call := range calls {
+		if err := locationCache(appConfig, call).Save(cache.Entry{Call: call}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for zip, city := range map[string]string{"05401": "Burlington", "10001": "New York", "": "Beverly Hills"} {
+		got, err := load(appConfig, request{Request: cache.Request{Zip: zip}}, now)
+		if err != nil || got.source != fromCache || got.Call.Coordinates.City != city {
+			t.Errorf("load(%q) = %+v, %v; want %s from the cache", zip, got.Call, err, city)
+		}
+	}
+}

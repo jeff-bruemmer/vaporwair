@@ -19,11 +19,11 @@ type Settings struct {
 // each report shows, the outfit window, air quality, and alerts. Text and JSON read the
 // same values, so neither adapter chooses what a fact means.
 type Model struct {
-	Settings
-	Now     time.Time
-	Today   *Day
-	Days    []Day
-	Current Hour
+	Settings Settings
+	Now      time.Time
+	Today    *Day
+	Days     []Day
+	Current  Hour
 	// Observed is the station reading Current is based on, or nil when Current is the
 	// forecast for this hour.
 	Observed *Observed
