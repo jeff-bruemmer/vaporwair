@@ -1,0 +1,8 @@
+== BEST TIME OUTSIDE ===========================================================
+Day  Best         Feels       Precip  Wind  Verdict
+                  F           %       mph   
+Wed  07:00-09:00  -3 to -2    60      18    Too cold, too wet, too windy
+Thu  00:00-02:00  -20 to -19  60      18    Too cold, too wet, too windy
+
+Comfortable: feels like 40 to 75F, wind up to 15 mph, precip up to 20%, in
+daylight.

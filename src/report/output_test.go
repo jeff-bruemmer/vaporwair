@@ -101,6 +101,7 @@ func allReports() map[string]func(*Renderer, Model) {
 		"clothing": ClothingReport,
 		"insights": InsightsReport,
 		"summary":  Summary,
+		"outside":  OutsideReport,
 	}
 }
 
@@ -126,7 +127,7 @@ func TestReportsAreASCII(t *testing.T) {
 // Tables must fit an 80-column terminal.
 func TestTablesFit80Columns(t *testing.T) {
 	w, a := fixtureForecast()
-	for _, name := range []string{"hourly", "week", "daily", "air"} {
+	for _, name := range []string{"hourly", "week", "daily", "air", "outside"} {
 		out := capture(t, func(r *Renderer) { allReports()[name](r, Build(w, a, r.Formatter)) })
 		for _, line := range strings.Split(out, "\n") {
 			if n := utf8.RuneCountInString(line); n > MaxReportWidth {

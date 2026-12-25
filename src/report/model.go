@@ -6,15 +6,19 @@ import (
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/sun"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-// Settings are the choices a run makes about what its reports show. The zero value is
-// the defaults.
+// Settings are the choices a run makes about what its reports show.
 type Settings struct {
-	Hours HourRange
+	Hours   HourRange
+	Comfort comfort.Limits
 }
+
+// DefaultSettings are the settings when the command line and config say nothing.
+func DefaultSettings() Settings { return Settings{Comfort: comfort.Defaults()} }
 
 // Model is one run's forecast resolved once: the hour in progress, the days and hours
 // each report shows, the outfit window, air quality, and alerts. Text and JSON read the
@@ -38,6 +42,8 @@ type Model struct {
 	OutfitHours      []Hour
 	OutfitPrecip     float64
 	OutfitPrecipType string
+
+	Outings []Outing
 
 	Air       []AirRow
 	AQI       *AQI
@@ -113,7 +119,7 @@ type AQI struct {
 
 // Build is BuildWith the default settings.
 func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
-	return BuildWith(w, a, fm, Settings{})
+	return BuildWith(w, a, fm, DefaultSettings())
 }
 
 // BuildWith resolves a forecast into the model the text and JSON adapters both read. It
@@ -153,6 +159,8 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		m.OutfitHours = append(m.OutfitHours, newHour(fm, h))
 	}
 	m.OutfitPrecip, m.OutfitPrecipType = windowPrecip(fm, w, outfitRaw)
+
+	m.Outings = outings(fm, w, m.Forecast, s.Comfort)
 
 	for _, f := range a {
 		row := AirRow{Date: f.DateForecast, Pollutant: f.ParameterName, Category: f.Category.Name}

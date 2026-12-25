@@ -366,13 +366,14 @@ func TestPrintJSON(t *testing.T) {
 		"alerts":   {"alerts"},
 		"air":      {"air"},
 		"clothing": {"outfit", "hours"},
+		"outside":  {"windows"},
 	}
 	for _, spec := range reports {
 		resetOptions(t)
 		selected, jsonOutput = spec, true
 		var buf bytes.Buffer
 		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
-		render(r, now, c, now.Add(-time.Minute), false, false, w, nil)
+		render(r, now, c, now.Add(-time.Minute), false, false, w, nil, report.DefaultSettings())
 		out := buf.String()
 
 		var got map[string]any

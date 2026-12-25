@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
@@ -34,7 +35,7 @@ func longForecast(start time.Time, n int) weather.Forecast {
 func TestHourlyRange(t *testing.T) {
 	now := at(19, 11)
 	hourly := func(hr HourRange) (Model, string) {
-		m := BuildWith(longForecast(at(19, 0), 72), nil, testFormatter(now), Settings{Hours: hr})
+		m := BuildWith(longForecast(at(19, 0), 72), nil, testFormatter(now), Settings{Hours: hr, Comfort: comfort.Defaults()})
 		return m, captureAt(t, now, func(r *Renderer) { WeatherHourly(r, m) })
 	}
 

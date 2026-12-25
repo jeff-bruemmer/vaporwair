@@ -50,6 +50,7 @@ var reports = []reportSpec{
 	{"alerts", "Active weather alerts and warnings", report.WeatherAlertsReport, report.AlertsData},
 	{"air", "Air quality forecast by pollutant", report.AirQuality, report.AirData},
 	{"clothing", "What to wair, with the full outfit scale", report.ClothingReport, report.ClothingData},
+	{"outside", "Best time to be outside each day, within your comfort limits", report.OutsideReport, report.OutsideData},
 }
 
 // selected is the report this run prints.
@@ -339,7 +340,7 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 	}
 	fmt.Fprintln(w)
 	if dir, err := storage.ConfigDir(); err == nil {
-		fmt.Fprintf(w, "Config: %s (API key, default zip, places)\n", storage.Tilde(filepath.Join(dir, storage.ConfigFileName)))
+		fmt.Fprintf(w, "Config: %s (API key, places, comfort limits)\n", storage.Tilde(filepath.Join(dir, storage.ConfigFileName)))
 	}
 	fmt.Fprintf(w, "Docs and issues: %s\n", docsURL)
 }
@@ -501,12 +502,13 @@ func fetch(appConfig storage.AppConfig, req request, now time.Time) (cache.Entry
 // render prints the header, the selected report, and any notes; with -json, the report's
 // data instead of its text. A zero cachedAt means the forecast was just fetched; stale
 // marks an expired cache. Every time shown is in the forecast's time zone.
-func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast) {
+// It returns the model it printed.
+func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt time.Time, stale, byIP bool, wf weather.Forecast, af []air.Forecast, settings report.Settings) report.Model {
 	loc := report.Location(wf, t.Location())
 	t = t.In(loc)
 	r.Formatter = r.Formatter.In(loc)
 	wf, af = report.DropPast(wf, af, t)
-	m := report.BuildWith(wf, af, r.Formatter, report.Settings{Hours: hourRange})
+	m := report.BuildWith(wf, af, r.Formatter, settings)
 	if jsonOutput {
 		printJSON(r, t, c, cachedAt, stale, byIP, m)
 	} else {
@@ -515,6 +517,7 @@ func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt
 	}
 	r.Flush()
 	PrintNotes()
+	return m
 }
 
 // locationJSON is the "location" object in -json output.
@@ -842,7 +845,8 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	render(r, t, f.Call.Coordinates, f.cachedAt(), f.source == fromStaleCache, f.Call.ByIP, f.Weather, f.Air)
+	render(r, t, f.Call.Coordinates, f.cachedAt(), f.source == fromStaleCache, f.Call.ByIP, f.Weather, f.Air,
+		report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
 	// Saved after printing, so the report never waits on the disk.
 	if f.source == fetched {
 		if err := locationCache(appConfig, f.Call).Save(f.Entry); err != nil {

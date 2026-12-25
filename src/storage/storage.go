@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
+	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"os"
@@ -35,6 +36,8 @@ type Config struct {
 	DefaultZipCode string `json:"defaultzipcode,omitempty"`
 	// Places names zip codes, so -zip=home works like -zip=05401.
 	Places map[string]string `json:"places,omitempty"`
+	// Comfort is what the outside report counts as comfortable.
+	Comfort comfort.Limits `json:"comfort"`
 }
 
 // Place returns the zip code saved under name, ignoring case.
@@ -131,7 +134,7 @@ func Capture(prompt string) string {
 // CreateConfig writes a new config file at path holding the AirNow API key.
 // The file is 0600 because it holds the key.
 func CreateConfig(path, anak string) error {
-	return saveJSON(path, Config{AirNowAPIKey: anak}, 0600)
+	return saveJSON(path, Config{AirNowAPIKey: anak, Comfort: comfort.Defaults()}, 0600)
 }
 
 // loadJSON reads a cached file. A missing or unreadable cache is an error for the caller
@@ -159,13 +162,16 @@ func LoadCallInfo(path string) (APICallInfo, error) { return loadJSON[APICallInf
 
 // GetConfig loads API keys and settings from the config file.
 func GetConfig(path string) (Config, error) {
-	var config Config
+	config := Config{Comfort: comfort.Defaults()} // the file overrides what it names
 	b, err := os.ReadFile(path)
 	if err != nil {
 		return config, fmt.Errorf("reading config file: %w", err)
 	}
 	if err := json.Unmarshal(b, &config); err != nil {
 		return config, fmt.Errorf("config file %s is not valid JSON (%v); fix it, or delete it to run setup again", Tilde(path), err)
+	}
+	if err := config.Comfort.Validate(); err != nil {
+		return config, fmt.Errorf("config file %s: %w", Tilde(path), err)
 	}
 	config.AirNowAPIKey = strings.TrimSpace(config.AirNowAPIKey)
 	return config, nil
