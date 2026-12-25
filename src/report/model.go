@@ -9,10 +9,17 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
+// Settings are the choices a run makes about what its reports show. The zero value is
+// the defaults.
+type Settings struct {
+	Hours HourRange
+}
+
 // Model is one run's forecast resolved once: the hour in progress, the days and hours
 // each report shows, the outfit window, air quality, and alerts. Text and JSON read the
 // same values, so neither adapter chooses what a fact means.
 type Model struct {
+	Settings
 	Now     time.Time
 	Today   *Day
 	Days    []Day
@@ -20,8 +27,9 @@ type Model struct {
 	// Observed is the station reading Current is based on, or nil when Current is the
 	// forecast for this hour.
 	Observed *Observed
-	Hours   []Hour
-	Next    []Hour
+	// Forecast is every hour from the one in progress.
+	Forecast []Hour
+	Next     []Hour
 
 	Outfit           ClothingRecommendation
 	OutfitLowF       float64
@@ -92,12 +100,17 @@ type AQI struct {
 	Category  string
 }
 
-// Build resolves a forecast into the model the text and JSON adapters both read. It
-// asks the formatter for the time once and for the formatting it applies.
+// Build is BuildWith the default settings.
 func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
+	return BuildWith(w, a, fm, Settings{})
+}
+
+// BuildWith resolves a forecast into the model the text and JSON adapters both read. It
+// asks the formatter for the time once and for the formatting it applies.
+func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) Model {
 	now := fm.Now()
 	win := NewWindow(w, now)
-	m := Model{Now: now}
+	m := Model{Settings: s, Now: now}
 
 	current := win.Current()
 	if w.Observed.Current(now) {
@@ -106,7 +119,7 @@ func Build(w weather.Forecast, a []air.Forecast, fm Formatter) Model {
 	}
 	m.Current = newHour(fm, current)
 	for _, h := range win.FromCurrent() {
-		m.Hours = append(m.Hours, newHour(fm, h))
+		m.Forecast = append(m.Forecast, newHour(fm, h))
 	}
 	for _, h := range win.Upcoming(DefaultMaxHours) {
 		m.Next = append(m.Next, newHour(fm, h))
@@ -167,9 +180,9 @@ func windString(speed float64, dir string, gust *float64, withFrom bool) string 
 	return s
 }
 
-// HourlyHours is what the hourly report shows: the hour in progress and the next ones.
+// HourlyHours is what the hourly report shows: the hours its settings select.
 func (m Model) HourlyHours() []Hour {
-	return m.Hours[:min(len(m.Hours), DefaultHourlyLimit)]
+	return m.Settings.Hours.selectHours(m.Forecast, m.Now)
 }
 
 // airQualityStatus explains a missing AQI: a category without a number yet, or no data.

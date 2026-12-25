@@ -43,9 +43,12 @@ func resetOptions(t *testing.T) {
 	t.Helper()
 	oldZip, oldDefault, oldClear, oldCurrent, oldRefresh := zipCode, defaultZip, clearDefault, useCurrentLocation, refresh
 	oldJSON, oldVersion, oldNotes, oldSelected := jsonOutput, showVersion, notes, selected
+	oldHours := hourRange
 	zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = "", "", false, false, false
+	hourRange = report.HourRange{}
 	jsonOutput, showVersion, notes, selected = false, false, nil, reports[0]
 	t.Cleanup(func() {
+		hourRange = oldHours
 		zipCode, defaultZip, clearDefault, useCurrentLocation, refresh = oldZip, oldDefault, oldClear, oldCurrent, oldRefresh
 		jsonOutput, showVersion, notes, selected = oldJSON, oldVersion, oldNotes, oldSelected
 	})
@@ -199,6 +202,13 @@ func TestSelectReport(t *testing.T) {
 		{[]string{"-zip=ip"}, "", "", errAny},
 		{[]string{"-zip=05401", "-current"}, "", "", errAny},
 		{[]string{"-default=123"}, "", "", errAny},
+		{[]string{"hourly", "-hours=48"}, "hourly", "", nil},
+		{[]string{"hourly", "-day=Wed"}, "hourly", "", nil},
+		{[]string{"hourly", "-hours=0"}, "", "", errAny},
+		{[]string{"hourly", "-hours=999"}, "", "", errAny},
+		{[]string{"hourly", "-day=someday"}, "", "", errAny},
+		{[]string{"hourly", "-day=wed", "-hours=4"}, "", "", errAny},
+		{[]string{"week", "-day=wed"}, "", "", errAny},
 		{[]string{"-default=05401", "-zip=10001"}, "insights", "10001", nil},
 	}
 	for _, c := range cases {

@@ -60,6 +60,9 @@ var refresh bool
 var jsonOutput bool
 var showVersion bool
 
+// hourRange is which hours the hourly report shows.
+var hourRange report.HourRange
+
 // clearDefault is set by -default=ip: clear the saved default and use IP-based location.
 var clearDefault bool
 
@@ -67,7 +70,10 @@ var clearDefault bool
 const ipZip = "ip"
 
 // options are the flags shown in usage, in order.
-var options = []string{"zip", "default", "current", "refresh", "json", "version"}
+var options = []string{"zip", "default", "current", "refresh", "json", "hours", "day", "version"}
+
+// optionArgs names the value each option takes in usage; the rest are switches.
+var optionArgs = map[string]string{"zip": "CODE", "default": "CODE", "hours": "N", "day": "DAY"}
 
 // notes collects non-fatal warnings raised while fetching.
 // They're printed to stderr after the report so they don't garble the spinner line.
@@ -284,6 +290,8 @@ func newFlagSet() *flag.FlagSet {
 	fs.BoolVar(&useCurrentLocation, "current", false, "Use IP-based location this once")
 	fs.BoolVar(&refresh, "refresh", false, "Skip the 5-minute cache and fetch fresh forecasts")
 	fs.BoolVar(&jsonOutput, "json", false, "Print the report's data as JSON")
+	fs.IntVar(&hourRange.Count, "hours", 0, fmt.Sprintf("Hours the hourly report shows (1-%d; default %d)", report.MaxHours, report.DefaultHourlyLimit))
+	fs.StringVar(&hourRange.Day, "day", "", "Day the hourly report shows: today, tomorrow, or wed")
 	fs.BoolVar(&showVersion, "version", false, "Print the version")
 	fs.SetOutput(io.Discard)
 	fs.Usage = func() {}
@@ -301,6 +309,7 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, ex := range [][2]string{
 		{"vaporwair", "Today's forecast for your location"},
 		{"vaporwair hourly -zip=10001", "The next 12 hours in New York, this once"},
+		{"vaporwair hourly -day=sat", "Saturday, hour by hour"},
 		{"vaporwair -default=05401", "Make Burlington, VT your default location"},
 		{"vaporwair summary -json", "The summary as JSON, for scripts"},
 	} {
@@ -320,8 +329,8 @@ func printUsage(w io.Writer, fs *flag.FlagSet) {
 	for _, name := range options {
 		f := fs.Lookup(name)
 		arg := ""
-		if name == "zip" || name == "default" {
-			arg = " CODE"
+		if a, ok := optionArgs[name]; ok {
+			arg = " " + a
 		}
 		fmt.Fprintf(w, "  %-14s %s\n", "-"+name+arg, f.Usage)
 	}
@@ -422,7 +431,7 @@ func render(r *report.Renderer, t time.Time, c geolocation.Coordinates, cachedAt
 	t = t.In(loc)
 	r.Formatter = r.Formatter.In(loc)
 	wf, af = report.DropPast(wf, af, t)
-	m := report.Build(wf, af, r.Formatter)
+	m := report.BuildWith(wf, af, r.Formatter, report.Settings{Hours: hourRange})
 	if jsonOutput {
 		printJSON(r, t, c, cachedAt, stale, byIP, m)
 	} else {
@@ -531,7 +540,43 @@ func selectReport(fs *flag.FlagSet, args []string) (reportSpec, error) {
 			return reportSpec{}, fmt.Errorf("choose one report; unexpected argument %q", fs.Arg(0))
 		}
 	}
+	if err := checkHourFlags(fs, spec); err != nil {
+		return reportSpec{}, err
+	}
 	return spec, checkLocationFlags(fs)
+}
+
+// hourlyReport is the only report -hours and -day apply to.
+const hourlyReport = "hourly"
+
+// checkHourFlags validates -hours and -day.
+func checkHourFlags(fs *flag.FlagSet, spec reportSpec) error {
+	given := givenFlags(fs)
+	if !given["hours"] && !given["day"] {
+		return nil
+	}
+	if spec.name != hourlyReport {
+		return fmt.Errorf("-hours and -day are for the %s report: vaporwair %s -day=tomorrow", hourlyReport, hourlyReport)
+	}
+	if given["hours"] && given["day"] {
+		return errors.New("choose one range: -hours or -day")
+	}
+	if given["hours"] && (hourRange.Count < 1 || hourRange.Count > report.MaxHours) {
+		return fmt.Errorf("-hours must be from 1 to %d", report.MaxHours)
+	}
+	if given["day"] {
+		if _, err := report.ParseDay(hourRange.Day, time.Now()); err != nil {
+			return fmt.Errorf("-day: %w", err)
+		}
+	}
+	return nil
+}
+
+// givenFlags is the set of flags on the command line.
+func givenFlags(fs *flag.FlagSet) map[string]bool {
+	given := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
+	return given
 }
 
 // reportFlags maps report-like flags (-s, -w, -alerts) to the report of that name. Reports
@@ -565,9 +610,7 @@ func reportFlagHint(args []string, err error) error {
 
 // checkLocationFlags validates -zip and -default before anything is fetched or saved.
 func checkLocationFlags(fs *flag.FlagSet) error {
-	given := map[string]bool{}
-	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-
+	given := givenFlags(fs)
 	if given["zip"] {
 		if strings.EqualFold(zipCode, ipZip) {
 			return errors.New("-zip takes a zip code; use -current for IP location, or -default=ip to clear your default")

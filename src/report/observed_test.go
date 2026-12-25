@@ -17,8 +17,8 @@ func TestCurrentConditionsUseObservation(t *testing.T) {
 
 	w.Observed = &weather.Observation{Station: "KBTV", Time: float64(now.Add(-17 * time.Minute).Unix()), Temperature: 63}
 	m := Build(w, nil, testFormatter(now))
-	if m.Current.TempF != 63 || m.Hours[0].TempF != forecast.Hours[0].TempF {
-		t.Errorf("current %.0f, first hour %.0f; want 63 and the forecast", m.Current.TempF, m.Hours[0].TempF)
+	if m.Current.TempF != 63 || m.Forecast[0].TempF != forecast.Forecast[0].TempF {
+		t.Errorf("current %.0f, first hour %.0f; want 63 and the forecast", m.Current.TempF, m.Forecast[0].TempF)
 	}
 	out := captureAt(t, now, func(r *Renderer) { InsightsReport(r, m) })
 	if !strings.Contains(out, "KBTV at 18:54") {
