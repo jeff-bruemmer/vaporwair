@@ -352,8 +352,7 @@ func ConvertNOAAToForecast(dailyForecast NOAAForecastResponse, hourlyForecast NO
 func convertNOAAPeriodToDataPoint(period NOAAPeriod) DataPoint {
 	var dp DataPoint
 
-	t, _ := time.Parse(time.RFC3339, period.StartTime)
-	dp.Time = float64(t.Unix())
+	dp.Time = unixSeconds(period.StartTime)
 	dp.PeriodName = period.Name
 	dp.Summary = period.ShortForecast
 	dp.DetailedForecast = period.DetailedForecast
