@@ -47,7 +47,7 @@ type DayJSON struct {
 type AlertJSON struct {
 	Event       string  `json:"event"`
 	Onset       *string `json:"onset"`
-	Expires     *string `json:"expires"`
+	Ends        *string `json:"ends"`
 	Description string  `json:"description"`
 }
 
@@ -221,7 +221,7 @@ func alertsJSON(m Model) []AlertJSON {
 		out = append(out, AlertJSON{
 			Event:       a.Title,
 			Onset:       optionalTime(a.Onset),
-			Expires:     optionalTime(a.Expires),
+			Ends:        optionalTime(a.Ends),
 			Description: a.Description,
 		})
 	}

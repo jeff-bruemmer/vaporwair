@@ -179,7 +179,7 @@ Active alerts: 1
 
 ! FROST ADVISORY
 Effective:       Wed Oct 7, 00:00 EDT
-Expires:         Wed Oct 7, 05:00 EDT
+Ends:            Wed Oct 7, 05:00 EDT
 Starts In:       4 hours, 49 minutes
 What:            Temperatures as low as 33 will result in frost formation.
 Where:           The Champlain Valley, which includes Eastern Clinton and
@@ -409,7 +409,7 @@ The objects are the same in every report. Key names carry their units, times are
 - **hour** (`now`, `hours`): `time`, `temp_f`, `feels_like_f`, `dewpoint_f`, `precip_pct`, `precip_type`, `humidity_pct`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`
 - **day** (`today`, `days`): `name`, `start`, `night`, `low_f`, `high_f` (null for a night period), `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`, `pressure_inhg`, `visibility_mi`, `sunrise`, `sunset`
 - **observed**: `station`, `time`, or null when `now` is the forecast rather than a reading
-- **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `expires`, `description`
+- **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `ends`, `description`
 - **air**: `date`, `pollutant`, `aqi` (null until AirNow publishes it), `category`
 - **aqi_today**: `aqi`, `pollutant`, `category`, or null when there is no numeric forecast
 - **window** (`windows`): `start`, `end`, `comfortable`, `issues`, `feels_like_low_f`, `feels_like_high_f`, `precip_pct`, `wind_mph`

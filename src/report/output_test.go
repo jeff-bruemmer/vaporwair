@@ -63,7 +63,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 		Title:       "Winter Storm Warning",
 		Description: "* WHAT...Heavy snow. * WHERE...Grafton County. * WHEN...Until 7 PM Saturday.",
 		Time:        float64(now.Unix()),
-		Expires:     float64(now.Add(20 * time.Hour).Unix()),
+		Ends:        float64(now.Add(20 * time.Hour).Unix()),
 	}}
 
 	today := now.Format(airDateLayout)

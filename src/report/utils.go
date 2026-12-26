@@ -163,7 +163,7 @@ func AlertHeadline(title string) string {
 // "! FROST ADVISORY | Wed 00:00-05:00 (starts in 4h)".
 func alertHeadlineWithWindow(a Alert, now time.Time) string {
 	headline := AlertHeadline(a.Title)
-	if window := FormatAlertWindow(a.Onset, a.Expires, now); window != "" {
+	if window := FormatAlertWindow(a.Onset, a.Ends, now); window != "" {
 		headline += " | " + window
 	}
 	return headline
@@ -209,16 +209,16 @@ func FeelsLikeRange(w weather.Forecast, hours []weather.DataPoint) (coldest, war
 // FormatAlertWindow describes when an alert applies relative to now:
 // "until Wed 05:00 (in 9h)" once it is in effect, or "Wed 00:00-05:00 (starts in 4h)"
 // before its onset. A zero onset or expiry is left out.
-func FormatAlertWindow(onset, expires, now time.Time) string {
+func FormatAlertWindow(onset, ends, now time.Time) string {
 	if onset.IsZero() || !onset.After(now) {
-		if expires.IsZero() {
+		if ends.IsZero() {
 			return ""
 		}
-		return "until " + FormatUntil(expires, now)
+		return "until " + FormatUntil(ends, now)
 	}
 	window := clockAt(onset, now)
-	if !expires.IsZero() {
-		window += "-" + clockAt(expires, onset)
+	if !ends.IsZero() {
+		window += "-" + clockAt(ends, onset)
 	}
 	return fmt.Sprintf("%s (starts in %s)", window, FormatDuration(onset.Sub(now)))
 }
@@ -268,7 +268,7 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 
 	var alerts []weather.Alert
 	for _, alert := range w.Alerts {
-		if alert.Expires == 0 || alert.Expires > float64(now.Unix()) {
+		if alert.Ends == 0 || alert.Ends > float64(now.Unix()) {
 			alerts = append(alerts, alert)
 		}
 	}

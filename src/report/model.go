@@ -57,10 +57,10 @@ type Model struct {
 	AlertsUnavailable bool
 }
 
-// Alert is one active NWS alert. A zero Onset or Expires means NOAA gave none.
+// Alert is one active NWS alert. A zero Onset or Ends means NOAA gave none.
 type Alert struct {
 	Title, Description string
-	Onset, Expires     time.Time
+	Onset, Ends        time.Time
 }
 
 // Observed says which station measured the current conditions, and when.
@@ -191,7 +191,7 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 			Title:       a.Title,
 			Description: a.Description,
 			Onset:       unixOrZero(a.Time, now.Location()),
-			Expires:     unixOrZero(a.Expires, now.Location()),
+			Ends:        unixOrZero(a.Ends, now.Location()),
 		})
 	}
 	m.AlertsUnavailable = w.AlertsUnavailable

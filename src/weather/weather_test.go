@@ -252,7 +252,7 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 		if today := f.Daily.Data[0]; math.Abs(today.Pressure-29.92) > 0.01 || math.Abs(today.Visibility-10) > 0.01 {
 			t.Errorf("pressure %.3f inHg, visibility %.3f miles; want 29.92 and 10", today.Pressure, today.Visibility)
 		}
-		if len(f.Alerts) != 1 || f.Alerts[0].Title != "Frost Advisory" || f.Alerts[0].Time == 0 || f.Alerts[0].Expires == 0 {
+		if len(f.Alerts) != 1 || f.Alerts[0].Title != "Frost Advisory" || f.Alerts[0].Time == 0 || f.Alerts[0].Ends == 0 {
 			t.Errorf("alerts = %+v, want the frost advisory with onset and expiry", f.Alerts)
 		}
 		if f.AlertsUnavailable {

@@ -172,9 +172,9 @@ func TestOutfitMatchesShownTemperature(t *testing.T) {
 func TestFormatAlertWindow(t *testing.T) {
 	now := at(19, 11)
 	tests := []struct {
-		name           string
-		onset, expires time.Time
-		want           string
+		name        string
+		onset, ends time.Time
+		want        string
 	}{
 		{"not yet started", at(0, 0).AddDate(0, 0, 1), at(5, 0).AddDate(0, 0, 1), "Wed 00:00-05:00 (starts in 4h)"},
 		{"in effect", at(18, 0), at(5, 0).AddDate(0, 0, 1), "until Wed 05:00 (in 9h)"},
@@ -182,7 +182,7 @@ func TestFormatAlertWindow(t *testing.T) {
 		{"no times", time.Time{}, time.Time{}, ""},
 	}
 	for _, tt := range tests {
-		if got := FormatAlertWindow(tt.onset, tt.expires, now); got != tt.want {
+		if got := FormatAlertWindow(tt.onset, tt.ends, now); got != tt.want {
 			t.Errorf("%s: FormatAlertWindow = %q, want %q", tt.name, got, tt.want)
 		}
 	}
@@ -195,7 +195,7 @@ func TestAlertsReportBeforeOnset(t *testing.T) {
 		Title:       "Frost Advisory",
 		Description: "* WHAT...Frost. * WHEN...Midnight to 7 AM.",
 		Time:        float64(at(0, 0).AddDate(0, 0, 1).Unix()),
-		Expires:     float64(at(5, 0).AddDate(0, 0, 1).Unix()),
+		Ends:        float64(at(5, 0).AddDate(0, 0, 1).Unix()),
 	}}
 	out := captureAt(t, at(19, 11), func(r *Renderer) { WeatherAlertsReport(r, Build(w, nil, r.Formatter)) })
 	if !strings.Contains(out, "Starts In:") || strings.Contains(out, "Time Remaining:") {
@@ -284,8 +284,8 @@ func TestDropPast(t *testing.T) {
 		{Time: hour(4), PeriodName: "Tonight"},
 	}
 	w.Alerts = []weather.Alert{
-		{Title: "Frost Advisory", Expires: hour(-9)},
-		{Title: "Wind Advisory", Expires: hour(2)},
+		{Title: "Frost Advisory", Ends: hour(-9)},
+		{Title: "Wind Advisory", Ends: hour(2)},
 		{Title: "Flood Watch"}, // no expiry given
 	}
 	a := []air.Forecast{

@@ -60,13 +60,13 @@ type DataBlock struct {
 	Data []DataPoint `json:"data"`
 }
 
-// Alert is one NWS alert. Time is its onset and Expires is when its event ends, both in
+// Alert is one NWS alert. Time is its onset and Ends is when its event ends, both in
 // Unix seconds, with 0 for a time NOAA did not give.
 type Alert struct {
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
 	Time        float64 `json:"time"`
-	Expires     float64 `json:"expires"`
+	Ends        float64 `json:"ends"`
 }
 
 // Forecast represents a complete weather forecast with current conditions,
@@ -507,7 +507,7 @@ func GetNOAAAlerts(c geolocation.Coordinates) ([]Alert, error) {
 			Title:       props.Event,
 			Description: props.Description,
 			Time:        unixSeconds(props.Onset),
-			Expires:     alertEnd(props),
+			Ends:        alertEnd(props),
 		})
 	}
 	return alerts, nil
