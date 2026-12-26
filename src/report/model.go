@@ -85,6 +85,8 @@ type Day struct {
 	DewpointF    *float64
 	PressureInHg *float64
 	VisibilityMi *float64
+	// Overnight is the night after a daytime period, or nil when there is none.
+	Overnight *Day
 	// Sun is nil when the sun does not rise or set that date, or the place is unknown.
 	Sun *Daylight
 }
@@ -162,10 +164,13 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		m.Today = &today
 	}
 
-	m.Outfit = clothingRecommendation(fm, win, w, a)
+	// Dress for what the station measures now, then the forecast. The hourly report stays
+	// the forecast throughout.
+	outfitWin := win.withCurrent(current)
+	m.Outfit = clothingRecommendation(fm, outfitWin, w, a)
 	m.OutfitLowF = fm.Round(m.Outfit.Coldest)
 	m.OutfitHighF = fm.Round(m.Outfit.Warmest)
-	outfitRaw := win.Until(m.Outfit.Until)
+	outfitRaw := outfitWin.Until(m.Outfit.Until)
 	for _, h := range outfitRaw {
 		m.OutfitHours = append(m.OutfitHours, newHour(fm, h))
 	}
@@ -280,6 +285,10 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 	if high, ok := p.DayHigh(); ok {
 		rounded := f.Round(high)
 		d.High = &rounded
+	}
+	if p.Overnight != nil {
+		night := newDay(f, *p.Overnight)
+		d.Overnight = &night
 	}
 	return d
 }

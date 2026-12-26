@@ -51,6 +51,9 @@ func TestPolicyLookup(t *testing.T) {
 		{"expired entry is a miss", 2 * time.Hour, false, zip, Request{Zip: zip}, false, false},
 		{"stale within the limit is a hit", 2 * time.Hour, false, zip, Request{Zip: zip}, true, true},
 		{"stale past the limit is a miss", 25 * time.Hour, false, zip, Request{Zip: zip}, true, false},
+		{"a small clock adjustment is still a hit", -30 * time.Second, false, zip, Request{Zip: zip}, false, true},
+		{"an entry from the future is a miss", -24 * time.Hour, false, zip, Request{Zip: zip}, false, false},
+		{"an entry from the future is not stale either", -24 * time.Hour, false, zip, Request{Zip: zip}, true, false},
 		{"refresh skips a fresh entry", time.Minute, false, zip, Request{Zip: zip, Refresh: true}, false, false},
 		{"a zip mismatch is a miss", time.Minute, false, zip, Request{Zip: "10001"}, false, false},
 		{"an IP entry is not used for a zip", time.Minute, true, "", Request{Zip: zip}, false, false},
@@ -93,5 +96,27 @@ func TestPolicyLookupStoreError(t *testing.T) {
 	p := Policy{Store: memoryStore{err: errors.New("unreadable")}}
 	if _, ok, err := p.Lookup(Request{Zip: "05401"}, now, false); ok || err != nil {
 		t.Errorf("Lookup = %v, %v; want a plain miss", ok, err)
+	}
+}
+
+// The disk store tells air that was never fetched from an empty answer.
+func TestDiskStoreMissingAir(t *testing.T) {
+	store := DiskStore{AppConfig: storage.AppConfig{CacheDir: t.TempDir()}}
+	for _, tt := range []struct {
+		name string
+		air  []air.Forecast
+		want error
+	}{
+		{"never fetched", nil, ErrNoAir},
+		{"empty answer", []air.Forecast{}, nil},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := store.Save(Entry{Air: tt.air}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := store.Load(); !errors.Is(err, tt.want) {
+				t.Errorf("Load error = %v, want %v", err, tt.want)
+			}
+		})
 	}
 }

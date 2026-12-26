@@ -1,6 +1,7 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"strings"
 )
@@ -93,6 +94,18 @@ func dailyFields(r *Renderer, day Day) []LabeledText {
 		add("Forecast", "%s", r.AddPeriod(day.Point.DetailedForecast))
 	} else if day.Point.Summary != "" {
 		add("Summary", "%s", r.AddPeriod(day.Point.Summary))
+	}
+
+	if night := day.Overnight; night != nil {
+		if night.Point.PrecipProbability > 0 {
+			add("Night "+GetPrecipTypeOrDefault(night.Point.PrecipType), "%.0f%s", night.PrecipPct, percentUnit)
+		}
+		if night.Point.WindSpeed > 0 {
+			add("Night Wind", "%s", night.WindString(true))
+		}
+		if text := cmp.Or(night.Point.DetailedForecast, night.Point.Summary); text != "" {
+			add("Night Forecast", "%s", r.AddPeriod(text))
+		}
 	}
 	return fields
 }

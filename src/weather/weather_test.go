@@ -217,6 +217,7 @@ func fakeNOAA(t *testing.T, fail string) {
 			body = NOAAStationsResponse{Features: []NOAAStationFeature{{Properties: NOAAStationProperties{StationIdentifier: "KBTV"}}}}
 		case "/stations/KBTV/observations/latest":
 			body = NOAAObservationResponse{Properties: NOAAObservationProperties{
+				Timestamp:          time.Now().Format(time.RFC3339),
 				BarometricPressure: NOAAValue{Value: &pressure},
 				Visibility:         NOAAValue{Value: &visibility},
 			}}
@@ -257,6 +258,17 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 		}
 		if f.AlertsUnavailable {
 			t.Error("AlertsUnavailable set though the alerts request succeeded")
+		}
+	})
+
+	t.Run("an old observation is not today's", func(t *testing.T) {
+		fakeNOAA(t, "")
+		f, err := GetNOAAWeatherForecast(coords, time.Now().Add(2*ObservationMaxAge))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if today := f.Daily.Data[0]; today.Pressure != 0 || today.Visibility != 0 {
+			t.Errorf("pressure %.2f, visibility %.2f; want neither", today.Pressure, today.Visibility)
 		}
 	})
 
@@ -910,5 +922,51 @@ func TestAlertEnd(t *testing.T) {
 		if got := alertEnd(tt.props); got != tt.want {
 			t.Errorf("%s: alertEnd = %v, want %v", tt.name, got, tt.want)
 		}
+	}
+}
+
+// Values are from the NWS heat index chart where it has them, else its published equation.
+func TestHeatIndex(t *testing.T) {
+	tests := []struct {
+		name           string
+		temp, humidity float64
+		want           float64
+	}{
+		{"humid", 90, 0.70, 106},
+		{"dry but dangerous", 110, 0.35, 129},
+		{"hot, from the chart", 110, 0.40, 136},
+		{"below the old 40% cutoff", 105, 0.39, 119},
+		{"very dry air feels cooler", 100, 0.10, 95},
+		{"mild and very humid", 82, 0.90, 91},
+		{"mild and dry", 80, 0.20, 79},
+		{"humidity not reported", 95, 0, 95},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := calculateApparentTemperature(tt.temp, tt.humidity, 5); math.Abs(got-tt.want) > 1.5 {
+				t.Errorf("feels like %.1f, want about %.0f", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestFreezingDrizzleIsNotRain(t *testing.T) {
+	if got := extractPrecipType("Chance Freezing Drizzle"); got != "freezing drizzle" {
+		t.Errorf("precipitation type = %q, want freezing drizzle", got)
+	}
+}
+
+// A day keeps the whole forecast of the night after it, not just the low.
+func TestDayKeepsItsNight(t *testing.T) {
+	periods := getSampleNOAADailyForecastDayFirst().Properties.Periods
+	day := convertNOAADailyPeriodsToDataBlock(periods).Data[0]
+	if day.Overnight == nil {
+		t.Fatal("the night was discarded")
+	}
+	if day.Overnight.PeriodName != periods[1].Name || !day.Overnight.Night || day.Overnight.TemperatureMin != day.TemperatureMin {
+		t.Errorf("overnight = %+v, want %s with the day's low", day.Overnight, periods[1].Name)
+	}
+	if day.End != unixSeconds(periods[0].EndTime) {
+		t.Errorf("end = %v, want the period's end", day.End)
 	}
 }

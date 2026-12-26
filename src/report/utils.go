@@ -265,6 +265,13 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 	for len(w.Daily.Data) > 1 && w.Daily.Data[1].Time <= float64(now.Unix()) {
 		w.Daily.Data = w.Daily.Data[1:]
 	}
+	// A day's entry lasts until the next morning. Once its daytime is over, its night is current.
+	if len(w.Daily.Data) > 0 {
+		today := w.Daily.Data[0]
+		if today.Overnight != nil && today.End > 0 && today.End <= float64(now.Unix()) {
+			w.Daily.Data = append([]weather.DataPoint{*today.Overnight}, w.Daily.Data[1:]...)
+		}
+	}
 
 	var alerts []weather.Alert
 	for _, alert := range w.Alerts {

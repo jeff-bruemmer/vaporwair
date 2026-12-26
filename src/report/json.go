@@ -41,6 +41,21 @@ type DayJSON struct {
 	VisibilityMi *float64 `json:"visibility_mi"`
 	Sunrise      *string  `json:"sunrise"`
 	Sunset       *string  `json:"sunset"`
+	// Overnight is the night after a daytime period; the fields above are the day's alone,
+	// except low_f, which is the night's.
+	Overnight *OvernightJSON `json:"overnight"`
+}
+
+// OvernightJSON is the night that follows a daytime period.
+type OvernightJSON struct {
+	Name       string   `json:"name"`
+	PrecipPct  float64  `json:"precip_pct"`
+	PrecipType string   `json:"precip_type"`
+	WindMph    float64  `json:"wind_mph"`
+	GustMph    *float64 `json:"gust_mph"`
+	WindDir    string   `json:"wind_dir"`
+	Conditions string   `json:"conditions"`
+	Forecast   string   `json:"forecast"`
 }
 
 // AlertJSON is one active NWS alert.
@@ -206,6 +221,18 @@ func dayJSON(d Day) DayJSON {
 	if d.Sun != nil {
 		rise, set := d.Sun.Rise.Format(time.RFC3339), d.Sun.Set.Format(time.RFC3339)
 		out.Sunrise, out.Sunset = &rise, &set
+	}
+	if n := d.Overnight; n != nil {
+		out.Overnight = &OvernightJSON{
+			Name:       n.Point.PeriodName,
+			PrecipPct:  n.PrecipPct,
+			PrecipType: n.Point.PrecipType,
+			WindMph:    n.WindMph,
+			GustMph:    n.GustMph,
+			WindDir:    n.WindDir,
+			Conditions: n.Point.Summary,
+			Forecast:   n.Point.DetailedForecast,
+		}
 	}
 	return out
 }

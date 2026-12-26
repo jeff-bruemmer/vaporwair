@@ -47,6 +47,18 @@ func (w *Window) Current() weather.DataPoint {
 	return w.currently
 }
 
+// withCurrent returns the window with p in place of the hour in progress, when p is that
+// hour. The original window is unchanged.
+func (w *Window) withCurrent(p weather.DataPoint) *Window {
+	hours := slices.Clone(w.hours)
+	for i, h := range hours {
+		if h.Time == p.Time && h.Time <= float64(w.now.Unix()) {
+			hours[i] = p
+		}
+	}
+	return &Window{now: w.now, hours: hours, currently: w.currently}
+}
+
 // Upcoming returns at most n hours that start after now. The hour in progress is
 // already covered by Current.
 func (w *Window) Upcoming(n int) []weather.DataPoint {

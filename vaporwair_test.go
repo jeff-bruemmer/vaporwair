@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -392,7 +394,7 @@ func TestPrintJSON(t *testing.T) {
 		var buf bytes.Buffer
 		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
 		call := storage.APICallInfo{Time: now.Add(-time.Minute), Coordinates: c}
-		render(r, now, loaded{cache.Entry{Call: call, Weather: w}, fromCache}, report.DefaultSettings())
+		render(r, now, loaded{Entry: cache.Entry{Call: call, Weather: w}, source: fromCache}, report.DefaultSettings())
 		out := buf.String()
 
 		var got map[string]any
@@ -428,7 +430,7 @@ func TestRenderNotesUnknownTimezone(t *testing.T) {
 		w.Daily.Data = []weather.DataPoint{{Time: float64(now.Unix()), PeriodName: "Today", TemperatureMax: 60}}
 		r := report.NewRenderer(io.Discard, report.MaxReportWidth, time.Now, false)
 		captureOutput(t, &os.Stderr, func() {
-			render(r, now, loaded{cache.Entry{Weather: w}, fetched}, report.DefaultSettings())
+			render(r, now, loaded{Entry: cache.Entry{Weather: w}, source: fetched}, report.DefaultSettings())
 		})
 		if len(notes) != wantNotes {
 			t.Errorf("zone %q: notes = %q, want %d", zone, notes, wantNotes)
@@ -498,5 +500,61 @@ func TestAlertExitCode(t *testing.T) {
 		if got := alertExitCode(tt.model, tt.stale); got != tt.want {
 			t.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A fresh cache without air quality fetches just that, keeps its age, and stays quiet
+// when there is no key to fetch it with.
+func TestLoadAddsMissingAir(t *testing.T) {
+	status := http.StatusOK
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(status)
+		io.WriteString(w, `[{"dateValid":"2026-10-06","parameterName":"OZONE","aqi":30}]`)
+	}))
+	defer server.Close()
+	oldAddress := air.AirNowAddress
+	air.AirNowAddress = server.URL + "/?"
+	defer func() { air.AirNowAddress = oldAddress }()
+
+	const zip = "05401"
+	now := time.Now()
+	savedAt := now.Add(-time.Minute)
+	tests := []struct {
+		name         string
+		key          string
+		status       int
+		saved        []air.Forecast
+		wantRequests int
+		wantRows     int
+		wantUnsaved  bool
+		wantNotes    int
+	}{
+		{"missing air is fetched", "key", http.StatusOK, nil, 1, 1, true, 0},
+		{"a failure is noted and retried next run", "key", http.StatusBadGateway, nil, 1, 0, false, 1},
+		{"no key asks nothing and says nothing", "", http.StatusOK, nil, 0, 0, false, 0},
+		{"an empty forecast is an answer", "key", http.StatusOK, []air.Forecast{}, 0, 0, false, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetOptions(t)
+			requests, status = 0, tt.status
+			appConfig := storage.AppConfig{CacheDir: t.TempDir(), Config: storage.Config{AirNowAPIKey: tt.key}}
+			coords := geolocation.Coordinates{Latitude: "44.47", Longitude: "-73.21", Zip: zip}
+			if err := storage.SaveForecasts(appConfig.ForLocation(zip), coords, false, weather.Forecast{}, tt.saved, savedAt); err != nil {
+				t.Fatal(err)
+			}
+			got, err := load(appConfig, request{Request: cache.Request{Zip: zip}}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requests != tt.wantRequests || len(got.Air) != tt.wantRows || got.unsaved != tt.wantUnsaved || len(notes) != tt.wantNotes {
+				t.Errorf("requests %d, rows %d, unsaved %v, notes %q; want %+v", requests, len(got.Air), got.unsaved, notes, tt)
+			}
+			if got.source != fromCache || !got.Call.Time.Equal(savedAt) {
+				t.Errorf("source %v saved %v; want the cache entry's own age", got.source, got.Call.Time)
+			}
+		})
 	}
 }

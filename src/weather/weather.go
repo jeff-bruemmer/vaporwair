@@ -38,6 +38,10 @@ type DataPoint struct {
 	DetailedForecast    string  `json:"detailedForecast"`
 	// Night marks an overnight daily period (NOAA's isDaytime is false). It has no daytime high.
 	Night bool `json:"night,omitempty"`
+	// End is when a daily period is over, in Unix seconds, or 0 when unknown.
+	End float64 `json:"end,omitempty"`
+	// Overnight is the night that follows a daytime period, or nil when there is none.
+	Overnight *DataPoint `json:"overnight,omitempty"`
 }
 
 // HasDaytimeHigh reports whether a daily period has a daytime high. A night period does
@@ -187,27 +191,35 @@ type NOAAValue struct {
 	Value *float64 `json:"value"` // Pointer to handle null values
 }
 
+// heatIndexMinTemp is the temperature (F) from which heat index replaces wind chill.
+const heatIndexMinTemp = 80
+
+// heatIndex is the NWS heat index for a temperature in F and a relative humidity in
+// percent: https://www.wpc.ncep.noaa.gov/html/heatindex_equation.shtml
+func heatIndex(t, rh float64) float64 {
+	// The regression does not hold for mild heat, where NWS uses this simpler average.
+	simple := (t + 0.5*(t+61+(t-68)*1.2+rh*0.094)) / 2
+	if simple < heatIndexMinTemp {
+		return simple
+	}
+	hi := -42.379 + 2.04901523*t + 10.14333127*rh -
+		0.22475541*t*rh - 0.00683783*t*t - 0.05481717*rh*rh +
+		0.00122874*t*t*rh + 0.00085282*t*rh*rh - 0.00000199*t*t*rh*rh
+	switch {
+	case rh < 13 && t <= 112:
+		hi -= (13 - rh) / 4 * math.Sqrt((17-math.Abs(t-95))/17)
+	case rh > 85 && t <= 87:
+		hi += (rh - 85) / 10 * (87 - t) / 5
+	}
+	return hi
+}
+
 // calculateApparentTemperature calculates "feels like" temperature based on conditions.
 // Uses heat index for hot conditions and wind chill for cold conditions.
 func calculateApparentTemperature(temp, humidity, windSpeed float64) float64 {
-	// For temperatures above 80°F with humidity, use heat index
-	if temp >= 80 {
-		// Simplified heat index formula
-		hi := -42.379 +
-			2.04901523*temp +
-			10.14333127*humidity*100 -
-			0.22475541*temp*humidity*100 -
-			0.00683783*temp*temp -
-			0.05481717*(humidity*100)*(humidity*100) +
-			0.00122874*temp*temp*(humidity*100) +
-			0.00085282*temp*(humidity*100)*(humidity*100) -
-			0.00000199*temp*temp*(humidity*100)*(humidity*100)
-
-		// If conditions don't warrant heat index, just return temp
-		if humidity < 0.40 {
-			return temp
-		}
-		return hi
+	// A humidity of 0 means NOAA did not report one.
+	if temp >= heatIndexMinTemp && humidity > 0 {
+		return heatIndex(temp, humidity*100)
 	}
 
 	// For temperatures below 50°F with wind, use wind chill
@@ -242,6 +254,9 @@ func extractPrecipType(forecast string) string {
 	// Check specific types (most specific first)
 	if strings.Contains(lowerForecast, "freezing rain") {
 		return "freezing rain"
+	}
+	if strings.Contains(lowerForecast, "freezing drizzle") {
+		return "freezing drizzle"
 	}
 	if strings.Contains(lowerForecast, "sleet") || strings.Contains(lowerForecast, "ice pellets") || strings.Contains(lowerForecast, "hail") {
 		return "sleet"
@@ -415,9 +430,7 @@ func convertNOAADailyPeriodsToDataBlock(periods []NOAAPeriod) DataBlock {
 	dailyData := make([]DataPoint, 0)
 	start := 0
 	if len(periods) > 0 && !periods[0].IsDaytime {
-		tonight := dailyDataPoint(periods[0])
-		tonight.TemperatureMin = float64(periods[0].Temperature)
-		dailyData = append(dailyData, tonight)
+		dailyData = append(dailyData, nightDataPoint(periods[0]))
 		start = 1
 	}
 	// A day whose night is past the end of the forecast has no low, and 0F is a real low,
@@ -426,7 +439,9 @@ func convertNOAADailyPeriodsToDataBlock(periods []NOAAPeriod) DataBlock {
 	for i := start; i < len(periods); i += 2 {
 		dp := dailyDataPoint(periods[i])
 		if i+1 < len(periods) {
-			dp.TemperatureMin = float64(periods[i+1].Temperature)
+			night := nightDataPoint(periods[i+1])
+			dp.TemperatureMin = night.TemperatureMin
+			dp.Overnight = &night
 		} else if len(dailyData) > 0 {
 			break
 		}
@@ -441,6 +456,14 @@ func dailyDataPoint(p NOAAPeriod) DataPoint {
 	dp := convertNOAAPeriodToDataPoint(p)
 	dp.TemperatureMax = dp.Temperature
 	dp.Night = !p.IsDaytime
+	dp.End = unixSeconds(p.EndTime)
+	return dp
+}
+
+// nightDataPoint builds a daily DataPoint from a night period, whose temperature is its low.
+func nightDataPoint(p NOAAPeriod) DataPoint {
+	dp := dailyDataPoint(p)
+	dp.TemperatureMin = dp.Temperature
 	return dp
 }
 
@@ -610,8 +633,9 @@ func GetNOAAWeatherForecast(c geolocation.Coordinates, now time.Time) (Forecast,
 
 	forecast.Observed = newObservation(observation)
 
-	// The observation is live, so only today gets pressure and visibility.
-	if len(forecast.Daily.Data) > 0 {
+	// The observation is live, so only today gets pressure and visibility, and only from
+	// a recent reading.
+	if len(forecast.Daily.Data) > 0 && recentReading(unixSeconds(observation.Timestamp), now) {
 		today := &forecast.Daily.Data[0]
 		if v := observation.BarometricPressure.Value; v != nil {
 			today.Pressure = *v * inHgPerPa

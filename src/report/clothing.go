@@ -2,6 +2,7 @@ package report
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 	"time"
@@ -76,6 +77,7 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 	rec.Coldest, rec.Warmest, rec.ColdestAt = FeelsLikeRange(f, hours)
 	temp := rec.Coldest
 	hot := rec.Warmest
+	heat := max(hot, warmestFeelsLike(hours)) // heat safety counts humidity
 	rec.Outfit = getBaseOutfit(fm, temp)
 	rec.Accessories = []string{}
 
@@ -91,10 +93,10 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 		rec.Accessories = append(rec.Accessories, "Sunglasses", "Sun hat or cap")
 		addNote(notePriorityComfort, "Apply sunscreen (SPF 30+)")
 	}
-	if hot >= 95 {
+	if heat >= 95 {
 		addNote(notePrioritySafety, "Avoid strenuous outdoor activity during peak heat")
 	}
-	if hot >= 85 {
+	if heat >= 85 {
 		addNote(notePrioritySafety, "Stay hydrated - bring water bottle")
 	}
 
@@ -147,6 +149,16 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 
 	sort.SliceStable(rec.Notes, func(i, j int) bool { return rec.Notes[i].Priority < rec.Notes[j].Priority })
 	return rec
+}
+
+// warmestFeelsLike returns the highest feels-like temperature in hours, or negative
+// infinity when there are none.
+func warmestFeelsLike(hours []weather.DataPoint) float64 {
+	warmest := math.Inf(-1)
+	for _, h := range hours {
+		warmest = max(warmest, h.ApparentTemperature)
+	}
+	return warmest
 }
 
 // windowPrecip returns the highest precipitation chance (as a percent) in hours and its

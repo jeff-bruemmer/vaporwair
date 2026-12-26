@@ -3,12 +3,14 @@ package storage
 
 import (
 	"bufio"
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -138,7 +140,19 @@ func Capture(prompt string) string {
 // CreateConfig writes a new config file at path holding the AirNow API key.
 // The file is 0600 because it holds the key.
 func CreateConfig(path, anak string) error {
-	return saveJSON(path, Config{AirNowAPIKey: anak, Comfort: comfort.Defaults()}, 0600)
+	return saveConfig(path, Config{AirNowAPIKey: anak, Comfort: comfort.Defaults()})
+}
+
+// saveConfig writes config indented, since people edit the file by hand.
+func saveConfig(path string, config any) error {
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetIndent("", "  ")
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(config); err != nil {
+		return fmt.Errorf("error marshalling config: %w", err)
+	}
+	return writeFileAtomic(path, b.Bytes(), 0600)
 }
 
 // loadJSON reads a cached file. A missing or unreadable cache is an error for the caller
@@ -182,7 +196,8 @@ func GetConfig(path string) (Config, error) {
 }
 
 // InitializeAppConfig sets up and returns the complete application configuration.
-// It creates the config and cache directories and, on first run, the config file.
+// It creates the config directory and, on first run, the config file. The cache directory
+// is made when a forecast is saved, since a run can do without a cache.
 func InitializeAppConfig() (AppConfig, error) {
 	appConfig := AppConfig{}
 
@@ -196,9 +211,6 @@ func InitializeAppConfig() (AppConfig, error) {
 	// The config directory is private: the config file holds the API key.
 	if err := os.MkdirAll(appConfig.ConfigDir, 0700); err != nil {
 		return appConfig, fmt.Errorf("creating config directory: %w", err)
-	}
-	if err := os.MkdirAll(appConfig.CacheDir, 0755); err != nil {
-		return appConfig, fmt.Errorf("creating cache directory: %w", err)
 	}
 	removeCacheFiles(appConfig.CacheDir) // left by versions that cached one location
 
@@ -250,15 +262,34 @@ func removeCacheFiles(dir string) {
 	}
 }
 
+// defaultZipKey is the config file's key for Config.DefaultZipCode.
+const defaultZipKey = "defaultzipcode"
+
 // UpdateDefaultZipCode saves the zip code as the default in the config file at path.
-// An empty zip code clears the default.
+// An empty zip code clears the default. Every other key keeps its value, including keys
+// vaporwair does not know.
 func UpdateDefaultZipCode(path string, zipCode string) error {
-	config, err := GetConfig(path)
+	if _, err := GetConfig(path); err != nil {
+		return err
+	}
+	saved, err := loadJSON[map[string]json.RawMessage](path)
 	if err != nil {
 		return err
 	}
-	config.DefaultZipCode = zipCode
-	return saveJSON(path, config, 0600)
+	fields := map[string]json.RawMessage{}
+	maps.Copy(fields, saved)
+	// encoding/json matches keys in any case, so "DefaultZipCode" is the same setting.
+	maps.DeleteFunc(fields, func(key string, _ json.RawMessage) bool {
+		return strings.EqualFold(key, defaultZipKey)
+	})
+	if zipCode != "" {
+		value, err := json.Marshal(zipCode)
+		if err != nil {
+			return err
+		}
+		fields[defaultZipKey] = value
+	}
+	return saveConfig(path, fields)
 }
 
 // SaveForecasts caches both forecasts and the call info that vouches for them, stamped
@@ -299,8 +330,12 @@ func saveJSON(path string, data any, perm os.FileMode) error {
 
 // writeFileAtomic replaces path with data in one step: it writes a temp file beside path
 // and renames it into place, so an interrupted write never leaves a truncated file and
-// another vaporwair reading at the same time sees the old file or the new one.
+// another vaporwair reading at the same time sees the old file or the new one. A symlink
+// at path is followed, so a config kept in a dotfiles repo stays linked.
 func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
+	if target, err := filepath.EvalSymlinks(path); err == nil {
+		path = target
+	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
