@@ -217,6 +217,22 @@ func resolveRequest(appConfig storage.AppConfig) request {
 	return r
 }
 
+// clearDefaultHint tells how to drop a saved default that cannot be used.
+const clearDefaultHint = "Clear it with: vaporwair -default=ip"
+
+// checkSavedDefault validates a request that came from the config file's default zip
+// code. Flags and places are checked as they are read; the config file is edited by
+// hand, and its zip code names a cache directory.
+func checkSavedDefault(req request) error {
+	if !req.fallback {
+		return nil
+	}
+	if err := geolocation.ValidateZip(req.Zip); err != nil {
+		return hintError{fmt.Errorf("default in the config file: %w", err), clearDefaultHint}
+	}
+	return nil
+}
+
 // GetCoordinates retrieves coordinates for the resolved request. The bool reports whether
 // the coordinates came from an IP lookup rather than a zip code.
 // Priority: 1) -current flag (IP), 2) -zip flag, 3) default zip (-default or config), 4) IP geolocation
@@ -882,7 +898,11 @@ func main() {
 		saveDefaultZip(appConfig.ConfigFile(), savedDefault, "")
 	}
 
-	f, err := load(appConfig, resolveRequest(appConfig), t)
+	req := resolveRequest(appConfig)
+	if err := checkSavedDefault(req); err != nil {
+		fatal(err)
+	}
+	f, err := load(appConfig, req, t)
 	if err != nil {
 		fatal(err)
 	}

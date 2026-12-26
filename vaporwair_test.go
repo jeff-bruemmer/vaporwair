@@ -83,6 +83,29 @@ func TestResolveRequest(t *testing.T) {
 	}
 }
 
+// A hand-edited default is checked before it names a cache directory. A request from a
+// flag was checked when the flag was read.
+func TestCheckSavedDefault(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     request
+		wantErr bool
+	}{
+		{"a saved zip code passes", request{Request: cache.Request{Zip: "05401"}, fallback: true}, false},
+		{"a saved path is refused", request{Request: cache.Request{Zip: "../../x"}, fallback: true}, true},
+		{"a saved ZIP+4 is refused", request{Request: cache.Request{Zip: "05401-1234"}, fallback: true}, true},
+		{"a flag's zip is not checked again", request{Request: cache.Request{Zip: "../../x"}}, false},
+		{"the IP location has no zip to check", request{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := checkSavedDefault(tt.req); (err != nil) != tt.wantErr {
+				t.Errorf("checkSavedDefault(%+v) = %v, want error %v", tt.req, err, tt.wantErr)
+			}
+		})
+	}
+}
+
 // A missing cache file is a cache miss, not a fatal error.
 func TestLoadCachedForecastsMissingWeatherFile(t *testing.T) {
 	appConfig := cacheAged(t, time.Minute, false, "05401")
