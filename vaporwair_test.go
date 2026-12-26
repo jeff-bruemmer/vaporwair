@@ -6,6 +6,8 @@ import (
 	"errors"
 	"flag"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"slices"
@@ -78,6 +80,29 @@ func TestResolveRequest(t *testing.T) {
 			zipCode, useCurrentLocation, refresh = tt.zip, tt.current, tt.refresh
 			if got := resolveRequest(appConfig); got.Request != tt.want || got.fallback != tt.wantFallback {
 				t.Errorf("resolveRequest = %+v fallback %v, want %+v fallback %v", got.Request, got.fallback, tt.want, tt.wantFallback)
+			}
+		})
+	}
+}
+
+// A hand-edited default is checked before it names a cache directory. A request from a
+// flag was checked when the flag was read.
+func TestCheckSavedDefault(t *testing.T) {
+	tests := []struct {
+		name    string
+		req     request
+		wantErr bool
+	}{
+		{"a saved zip code passes", request{Request: cache.Request{Zip: "05401"}, fallback: true}, false},
+		{"a saved path is refused", request{Request: cache.Request{Zip: "../../x"}, fallback: true}, true},
+		{"a saved ZIP+4 is refused", request{Request: cache.Request{Zip: "05401-1234"}, fallback: true}, true},
+		{"a flag's zip is not checked again", request{Request: cache.Request{Zip: "../../x"}}, false},
+		{"the IP location has no zip to check", request{}, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if err := checkSavedDefault(tt.req); (err != nil) != tt.wantErr {
+				t.Errorf("checkSavedDefault(%+v) = %v, want error %v", tt.req, err, tt.wantErr)
 			}
 		})
 	}
@@ -250,8 +275,8 @@ func TestSelectReportErrorHints(t *testing.T) {
 	}
 }
 
-// -default=ip clears the saved default and uses IP location for this run, so a cache for
-// the old default is not shown as the IP location.
+// -default=ip clears the saved default and asks for the IP location's own cache, which
+// still serves the run offline.
 func TestDefaultIPClearsDefault(t *testing.T) {
 	resetOptions(t)
 	if _, err := selectReport(newFlagSet(), []string{"-default=IP"}); err != nil {
@@ -262,15 +287,15 @@ func TestDefaultIPClearsDefault(t *testing.T) {
 	}
 	a := storage.AppConfig{Config: storage.Config{DefaultZipCode: "05401"}}
 	applyDefaultFlag(&a)
-	if a.Config.DefaultZipCode != "" || !useCurrentLocation {
-		t.Errorf("after -default=ip: default %q current %v", a.Config.DefaultZipCode, useCurrentLocation)
+	if a.Config.DefaultZipCode != "" {
+		t.Errorf("after -default=ip: default %q", a.Config.DefaultZipCode)
 	}
-	if got := resolveRequest(a); !got.ByIP {
-		t.Errorf("after -default=ip: request %+v, want an IP request", got.Request)
+	if got := resolveRequest(a); got.Request != (cache.Request{}) {
+		t.Errorf("after -default=ip: request %+v, want the cacheable IP request", got.Request)
 	}
 }
 
-// -zip is a one-off; only -default changes the saved default, and says so.
+// A default that changes is saved and announced; an unchanged one is left alone.
 func TestSaveDefaultZip(t *testing.T) {
 	configFile := filepath.Join(t.TempDir(), storage.ConfigFileName)
 	if err := storage.CreateConfig(configFile, "key"); err != nil {
@@ -284,23 +309,18 @@ func TestSaveDefaultZip(t *testing.T) {
 		return c.DefaultZipCode
 	}
 
-	resetOptions(t)
-	zipCode = "10001"
-	if out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") }); out != "" || saved() != "" {
-		t.Errorf("-zip changed the default to %q (stderr %q)", saved(), out)
+	if out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "", "") }); out != "" || saved() != "" {
+		t.Errorf("an unchanged default was saved as %q (stderr %q)", saved(), out)
 	}
 
-	zipCode = ""
-	defaultZip = "05401"
-	out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") })
+	out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "", "05401") })
 	if saved() != "05401" || !strings.Contains(out, "05401 is now your default location") {
-		t.Errorf("-default=05401: saved %q, stderr %q", saved(), out)
+		t.Errorf("setting 05401: saved %q, stderr %q", saved(), out)
 	}
 
-	defaultZip, clearDefault = "", true
-	out = captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "05401") })
+	out = captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "05401", "") })
 	if saved() != "" || !strings.Contains(out, "default location cleared") {
-		t.Errorf("-default=ip: saved %q, stderr %q", saved(), out)
+		t.Errorf("clearing: saved %q, stderr %q", saved(), out)
 	}
 }
 
@@ -374,7 +394,7 @@ func TestPrintJSON(t *testing.T) {
 		var buf bytes.Buffer
 		r := report.NewRenderer(&buf, report.MaxReportWidth, time.Now, false)
 		call := storage.APICallInfo{Time: now.Add(-time.Minute), Coordinates: c}
-		render(r, now, loaded{cache.Entry{Call: call, Weather: w}, fromCache}, report.DefaultSettings())
+		render(r, now, loaded{Entry: cache.Entry{Call: call, Weather: w}, source: fromCache}, report.DefaultSettings())
 		out := buf.String()
 
 		var got map[string]any
@@ -410,7 +430,7 @@ func TestRenderNotesUnknownTimezone(t *testing.T) {
 		w.Daily.Data = []weather.DataPoint{{Time: float64(now.Unix()), PeriodName: "Today", TemperatureMax: 60}}
 		r := report.NewRenderer(io.Discard, report.MaxReportWidth, time.Now, false)
 		captureOutput(t, &os.Stderr, func() {
-			render(r, now, loaded{cache.Entry{Weather: w}, fetched}, report.DefaultSettings())
+			render(r, now, loaded{Entry: cache.Entry{Weather: w}, source: fetched}, report.DefaultSettings())
 		})
 		if len(notes) != wantNotes {
 			t.Errorf("zone %q: notes = %q, want %d", zone, notes, wantNotes)
@@ -480,5 +500,61 @@ func TestAlertExitCode(t *testing.T) {
 		if got := alertExitCode(tt.model, tt.stale); got != tt.want {
 			t.Errorf("%s: exit %d, want %d", tt.name, got, tt.want)
 		}
+	}
+}
+
+// A fresh cache without air quality fetches just that, keeps its age, and stays quiet
+// when there is no key to fetch it with.
+func TestLoadAddsMissingAir(t *testing.T) {
+	status := http.StatusOK
+	requests := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests++
+		w.WriteHeader(status)
+		io.WriteString(w, `[{"dateValid":"2026-10-06","parameterName":"OZONE","aqi":30}]`)
+	}))
+	defer server.Close()
+	oldAddress := air.AirNowAddress
+	air.AirNowAddress = server.URL + "/?"
+	defer func() { air.AirNowAddress = oldAddress }()
+
+	const zip = "05401"
+	now := time.Now()
+	savedAt := now.Add(-time.Minute)
+	tests := []struct {
+		name         string
+		key          string
+		status       int
+		saved        []air.Forecast
+		wantRequests int
+		wantRows     int
+		wantUnsaved  bool
+		wantNotes    int
+	}{
+		{"missing air is fetched", "key", http.StatusOK, nil, 1, 1, true, 0},
+		{"a failure is noted and retried next run", "key", http.StatusBadGateway, nil, 1, 0, false, 1},
+		{"no key asks nothing and says nothing", "", http.StatusOK, nil, 0, 0, false, 0},
+		{"an empty forecast is an answer", "key", http.StatusOK, []air.Forecast{}, 0, 0, false, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetOptions(t)
+			requests, status = 0, tt.status
+			appConfig := storage.AppConfig{CacheDir: t.TempDir(), Config: storage.Config{AirNowAPIKey: tt.key}}
+			coords := geolocation.Coordinates{Latitude: "44.47", Longitude: "-73.21", Zip: zip}
+			if err := storage.SaveForecasts(appConfig.ForLocation(zip), coords, false, weather.Forecast{}, tt.saved, savedAt); err != nil {
+				t.Fatal(err)
+			}
+			got, err := load(appConfig, request{Request: cache.Request{Zip: zip}}, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if requests != tt.wantRequests || len(got.Air) != tt.wantRows || got.unsaved != tt.wantUnsaved || len(notes) != tt.wantNotes {
+				t.Errorf("requests %d, rows %d, unsaved %v, notes %q; want %+v", requests, len(got.Air), got.unsaved, notes, tt)
+			}
+			if got.source != fromCache || !got.Call.Time.Equal(savedAt) {
+				t.Errorf("source %v saved %v; want the cache entry's own age", got.source, got.Call.Time)
+			}
+		})
 	}
 }

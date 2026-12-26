@@ -263,7 +263,7 @@ func TestXDGDirs(t *testing.T) {
 	}
 }
 
-// The first run creates the directories and a config without prompting when stdin
+// The first run creates the config directory and a config without prompting when stdin
 // isn't a terminal.
 func TestInitializeAppConfigFirstRun(t *testing.T) {
 	home := sandboxHome(t)
@@ -279,10 +279,6 @@ func TestInitializeAppConfigFirstRun(t *testing.T) {
 	if appConfig.ConfigFile() != filepath.Join(home, ".config", "vaporwair", "config.json") {
 		t.Errorf("ConfigFile() = %q", appConfig.ConfigFile())
 	}
-	if _, err := os.Stat(appConfig.CacheDir); err != nil {
-		t.Errorf("cache directory not created: %v", err)
-	}
-
 	again, err := InitializeAppConfig()
 	if err != nil || again.FirstRun {
 		t.Errorf("second run: FirstRun %v, err %v", again.FirstRun, err)
@@ -377,5 +373,79 @@ func TestConfigComfortAndPlaces(t *testing.T) {
 	os.WriteFile(path, []byte(`{"comfort":{"windowhours":0}}`), 0600)
 	if _, err := GetConfig(path); err == nil {
 		t.Error("want an error for a zero-hour window")
+	}
+}
+
+// A call is for a zip only when it was located by that zip code.
+func TestForZip(t *testing.T) {
+	const zip = "05401"
+	tests := []struct {
+		name   string
+		served string
+		byIP   bool
+		want   bool
+	}{
+		{"located by this zip", zip, false, true},
+		{"located by another zip", "10001", false, false},
+		{"located by IP in the same zip", zip, true, false},
+	}
+	for _, tt := range tests {
+		call := APICallInfo{ByIP: tt.byIP}
+		call.Coordinates.Zip = tt.served
+		if got := call.ForZip(zip); got != tt.want {
+			t.Errorf("%s: ForZip = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
+
+// A cache directory that cannot be made does not stop a run.
+func TestInitializeAppConfigWithoutCache(t *testing.T) {
+	home := sandboxHome(t)
+	noTerminal(t)
+	// A file where the cache directory's parent goes makes creating it fail.
+	if err := os.WriteFile(filepath.Join(home, ".cache"), nil, 0600); err != nil {
+		t.Fatal(err)
+	}
+	appConfig, err := InitializeAppConfig()
+	if err != nil {
+		t.Fatalf("a missing cache stopped the run: %v", err)
+	}
+	if err := SaveForecasts(appConfig, geolocation.Coordinates{}, false, weather.Forecast{}, nil, time.Now()); err == nil {
+		t.Error("want an error from the save, which the run notes")
+	}
+}
+
+// Changing the default edits one key of a hand-edited file and leaves a symlink in place.
+func TestUpdateDefaultZipCodeKeepsFile(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "dotfiles.json")
+	link := filepath.Join(dir, ConfigFileName)
+	body := `{"airnowapikey": "a&b", "DefaultZipCode": "10001", "unknown": {"kept": true}}`
+	if err := os.WriteFile(target, []byte(body), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	if err := UpdateDefaultZipCode(link, "05401"); err != nil {
+		t.Fatal(err)
+	}
+	if info, err := os.Lstat(link); err != nil || info.Mode()&os.ModeSymlink == 0 {
+		t.Errorf("the symlink was replaced: %v, %v", info, err)
+	}
+	got, err := os.ReadFile(target)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{
+  "airnowapikey": "a&b",
+  "defaultzipcode": "05401",
+  "unknown": {
+    "kept": true
+  }
+}
+`
+	if string(got) != want {
+		t.Errorf("config = %s, want %s", got, want)
 	}
 }

@@ -30,21 +30,36 @@ func WeatherWeek(r *Renderer, m Model) {
 		if day.High != nil {
 			high = fmt.Sprintf("%.0f", *day.High)
 		}
+		precip, conditions := weekOutlook(day)
 		row := []string{
 			dayLabel,
 			fmt.Sprintf("%.0f", day.Low),
 			high,
-			fmt.Sprintf("%.0f", day.PrecipPct),
+			fmt.Sprintf("%.0f", precip),
 			fmt.Sprintf("%.0f %s", day.WindMph, day.WindDir),
 		}
 		if showGust {
 			row = append(row, gustCell(day.GustMph))
 		}
-		row = append(row, day.Point.Summary)
+		row = append(row, conditions)
 		rows = append(rows, row)
 	}
 
 	NewLayout(cols, rows, r.Width).Write(r.Out)
+}
+
+// weekOutlook returns the higher of a day's and its night's precipitation chance, and the
+// day's conditions. A night that is wetter by a significant chance is named, so a high
+// chance never sits unexplained beside "Sunny".
+func weekOutlook(d Day) (precipPct float64, conditions string) {
+	night := d.Overnight
+	if night == nil || night.PrecipPct <= d.PrecipPct {
+		return d.PrecipPct, d.Point.Summary
+	}
+	if night.Point.PrecipProbability < PrecipSignificantThreshold || night.Point.Summary == "" {
+		return night.PrecipPct, d.Point.Summary
+	}
+	return night.PrecipPct, "Night: " + night.Point.Summary
 }
 
 // anyGustDays reports whether any day has a gust, so an all-blank Gust column can be dropped.

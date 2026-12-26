@@ -16,6 +16,9 @@ const (
 	// StaleLimit is the oldest saved forecast shown when a fetch fails. Older than
 	// this, most of the hourly forecast has already passed.
 	StaleLimit = 24 * time.Hour
+	// ClockSkew is how far in the future a save time may be, for small clock adjustments.
+	// Past this the clock was wrong, so the forecast's real age is unknown.
+	ClockSkew = time.Minute
 )
 
 // ErrNoAir reports that the saved air forecast is missing while the rest of the entry
@@ -32,7 +35,7 @@ type Request struct {
 }
 
 // Entry is one saved forecast set: the call info that vouches for it, the weather
-// forecast, and the air quality forecast.
+// forecast, and the air quality forecast, which is nil when it could not be fetched.
 type Entry struct {
 	Call    storage.APICallInfo
 	Weather weather.Forecast
@@ -72,6 +75,9 @@ func (p Policy) Lookup(req Request, now time.Time, allowStale bool) (Entry, bool
 	}
 
 	age := now.Sub(entry.Call.Time)
+	if age < -ClockSkew {
+		return Entry{}, false, nil
+	}
 	if age >= FreshWindow && (!allowStale || age > StaleLimit) {
 		return Entry{}, false, nil
 	}
@@ -86,7 +92,7 @@ func matches(req Request, call storage.APICallInfo) bool {
 	if req.Zip == "" {
 		return call.ByIP
 	}
-	return !call.ByIP && call.Coordinates.Zip == req.Zip
+	return call.ForZip(req.Zip)
 }
 
 // DiskStore is the Store adapter over the cache files in a storage.AppConfig.
@@ -105,8 +111,9 @@ func (d DiskStore) Load() (Entry, error) {
 	if err != nil {
 		return Entry{}, err
 	}
+	// Air is saved as null when it was never fetched, unlike an empty list from AirNow.
 	af, err := storage.LoadSavedAir(d.AppConfig.CacheFile(storage.SavedAirFileName))
-	if err != nil {
+	if err != nil || af == nil {
 		return Entry{Call: call, Weather: wf}, ErrNoAir
 	}
 	return Entry{Call: call, Weather: wf, Air: af}, nil

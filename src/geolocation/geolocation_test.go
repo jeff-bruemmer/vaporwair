@@ -159,7 +159,8 @@ func TestGetGeoDataFromZipWithMockServer(t *testing.T) {
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")
-		w.Write([]byte(`{"post code": "05401", "places": [{"place name": "Burlington", "longitude": "-73.2121", "latitude": "44.4759"}]}`))
+		// The post code is hostile: the zip returned must be the one asked for.
+		w.Write([]byte(`{"post code": "../../x", "places": [{"place name": "Burlington", "longitude": "-73.2121", "latitude": "44.4759"}]}`))
 	}))
 	defer server.Close()
 	addr := server.URL + "/us/"

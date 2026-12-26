@@ -51,7 +51,12 @@ func newObservation(p NOAAObservationProperties) *Observation {
 
 // Current reports whether the observation is recent enough to describe now.
 func (o *Observation) Current(now time.Time) bool {
-	return o != nil && math.Abs(float64(now.Unix())-o.Time) <= ObservationMaxAge.Seconds()
+	return o != nil && recentReading(o.Time, now)
+}
+
+// recentReading reports whether a reading taken at a Unix time still stands for now.
+func recentReading(at float64, now time.Time) bool {
+	return math.Abs(float64(now.Unix())-at) <= ObservationMaxAge.Seconds()
 }
 
 // Over returns the forecast hour with the station's readings in place of the predicted

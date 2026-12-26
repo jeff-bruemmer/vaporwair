@@ -62,7 +62,7 @@ func AirQuality(r *Renderer, m Model) {
 // formatAQIDate turns AirNow's "2025-10-24" into "Fri Oct 24", leaving unparseable dates as-is.
 func formatAQIDate(d string) string {
 	d = strings.TrimSpace(d)
-	t, err := time.Parse("2006-01-02", d)
+	t, err := time.Parse(airDateLayout, d)
 	if err != nil {
 		return d
 	}

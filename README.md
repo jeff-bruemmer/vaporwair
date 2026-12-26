@@ -120,7 +120,7 @@ $ vaporwair hourly -day=sat        # the next Saturday, or today if it is one
 
 ### Weekly weather (`vaporwair week`)
 
-A night period such as "Tonight" has no daytime high, so its High is `-`.
+A night period such as "Tonight" has no daytime high, so its High is `-`. Precip is the higher of the day's chance and the following night's; when a wetter night has a chance of 30% or more, Conditions describes it instead, as `Night: Heavy Rain`.
 
 ```
 $ vaporwair week
@@ -140,7 +140,7 @@ Columbus Day  49   66    21      12 SW  Slight Chance Rain Showers
 
 ### Daily detail (`vaporwair daily`)
 
-All available NOAA fields and the full narrative for each of the next 7 days.
+All available NOAA fields and the full narrative for each of the next 7 days. Each day also has the night that follows it, as Night Rain (or Snow), Night Wind, and Night Forecast.
 
 ```
 $ vaporwair daily
@@ -179,7 +179,7 @@ Active alerts: 1
 
 ! FROST ADVISORY
 Effective:       Wed Oct 7, 00:00 EDT
-Expires:         Wed Oct 7, 05:00 EDT
+Ends:            Wed Oct 7, 05:00 EDT
 Starts In:       4 hours, 49 minutes
 What:            Temperatures as low as 33 will result in frost formation.
 Where:           The Champlain Valley, which includes Eastern Clinton and
@@ -407,9 +407,10 @@ Every report's JSON has `report`, `generated_at`, `cached_at` (null when just fe
 The objects are the same in every report. Key names carry their units, times are RFC 3339, and a value that is not reported is `null`.
 
 - **hour** (`now`, `hours`): `time`, `temp_f`, `feels_like_f`, `dewpoint_f`, `precip_pct`, `precip_type`, `humidity_pct`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`
-- **day** (`today`, `days`): `name`, `start`, `night`, `low_f`, `high_f` (null for a night period), `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`, `pressure_inhg`, `visibility_mi`, `sunrise`, `sunset`
+- **day** (`today`, `days`): `name`, `start`, `night`, `low_f`, `high_f` (null for a night period), `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`, `pressure_inhg`, `visibility_mi`, `sunrise`, `sunset`, `overnight`
+- **overnight**: the night after a day, or null for a night period: `name`, `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`. The day's own fields cover the daytime only, except `low_f`.
 - **observed**: `station`, `time`, or null when `now` is the forecast rather than a reading
-- **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `expires`, `description`
+- **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `ends`, `description`
 - **air**: `date`, `pollutant`, `aqi` (null until AirNow publishes it), `category`
 - **aqi_today**: `aqi`, `pollutant`, `category`, or null when there is no numeric forecast
 - **window** (`windows`): `start`, `end`, `comfortable`, `issues`, `feels_like_low_f`, `feels_like_high_f`, `precip_pct`, `wind_mph`

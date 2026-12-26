@@ -60,24 +60,29 @@ func FormatTemperatureWithFeelsLike(tw *tabwriter.Writer, label string, actual, 
 	}
 }
 
-// GetHighestAQIForToday finds the maximum AQI value from today's air quality forecasts.
-// Returns the AQI value, pollutant particle name, and category description.
-// Returns (-1, "", "") if no valid data is available.
-func GetHighestAQIForToday(a []air.Forecast) (aqi int, particle, category string) {
-	if len(a) == 0 {
-		return -1, "", ""
-	}
+// airDateLayout is the form of an AirNow forecast date.
+const airDateLayout = time.DateOnly
 
-	today := a[0].DateForecast
+// airOn returns the forecasts for date's day, in any order. AirNow dates are the
+// location's, so date must be in the forecast's time zone.
+func airOn(a []air.Forecast, date time.Time) []air.Forecast {
+	day := date.Format(airDateLayout)
+	var on []air.Forecast
+	for _, f := range a {
+		if strings.TrimSpace(f.DateForecast) == day {
+			on = append(on, f)
+		}
+	}
+	return on
+}
+
+// GetHighestAQIForToday finds the maximum AQI value among the air quality forecasts for
+// now's date. Returns the AQI value, pollutant particle name, and category description.
+// Returns (-1, "", "") if no valid data is available.
+func GetHighestAQIForToday(a []air.Forecast, now time.Time) (aqi int, particle, category string) {
 	aqi = -1
 
-	for _, measurement := range a {
-		if measurement.DateForecast != today {
-			break
-		}
-		if measurement.AQI < 0 {
-			continue
-		}
+	for _, measurement := range airOn(a, now) {
 		if measurement.AQI > aqi {
 			aqi = measurement.AQI
 			particle = measurement.ParameterName
@@ -158,7 +163,7 @@ func AlertHeadline(title string) string {
 // "! FROST ADVISORY | Wed 00:00-05:00 (starts in 4h)".
 func alertHeadlineWithWindow(a Alert, now time.Time) string {
 	headline := AlertHeadline(a.Title)
-	if window := FormatAlertWindow(a.Onset, a.Expires, now); window != "" {
+	if window := FormatAlertWindow(a.Onset, a.Ends, now); window != "" {
 		headline += " | " + window
 	}
 	return headline
@@ -204,16 +209,16 @@ func FeelsLikeRange(w weather.Forecast, hours []weather.DataPoint) (coldest, war
 // FormatAlertWindow describes when an alert applies relative to now:
 // "until Wed 05:00 (in 9h)" once it is in effect, or "Wed 00:00-05:00 (starts in 4h)"
 // before its onset. A zero onset or expiry is left out.
-func FormatAlertWindow(onset, expires, now time.Time) string {
+func FormatAlertWindow(onset, ends, now time.Time) string {
 	if onset.IsZero() || !onset.After(now) {
-		if expires.IsZero() {
+		if ends.IsZero() {
 			return ""
 		}
-		return "until " + FormatUntil(expires, now)
+		return "until " + FormatUntil(ends, now)
 	}
 	window := clockAt(onset, now)
-	if !expires.IsZero() {
-		window += "-" + clockAt(expires, onset)
+	if !ends.IsZero() {
+		window += "-" + clockAt(ends, onset)
 	}
 	return fmt.Sprintf("%s (starts in %s)", window, FormatDuration(onset.Sub(now)))
 }
@@ -260,10 +265,17 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 	for len(w.Daily.Data) > 1 && w.Daily.Data[1].Time <= float64(now.Unix()) {
 		w.Daily.Data = w.Daily.Data[1:]
 	}
+	// A day's entry lasts until the next morning. Once its daytime is over, its night is current.
+	if len(w.Daily.Data) > 0 {
+		today := w.Daily.Data[0]
+		if today.Overnight != nil && today.End > 0 && today.End <= float64(now.Unix()) {
+			w.Daily.Data = append([]weather.DataPoint{*today.Overnight}, w.Daily.Data[1:]...)
+		}
+	}
 
 	var alerts []weather.Alert
 	for _, alert := range w.Alerts {
-		if alert.Expires == 0 || alert.Expires > float64(now.Unix()) {
+		if alert.Ends == 0 || alert.Ends > float64(now.Unix()) {
 			alerts = append(alerts, alert)
 		}
 	}
@@ -271,7 +283,7 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 
 	// AirNow dates are the location's, so "today" is too. Without a zone, now's will do.
 	loc, _ := Location(w, now.Location())
-	today := now.In(loc).Format("2006-01-02")
+	today := now.In(loc).Format(airDateLayout)
 	var current []air.Forecast
 	for _, f := range a {
 		if strings.TrimSpace(f.DateForecast) >= today {

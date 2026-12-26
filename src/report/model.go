@@ -57,10 +57,10 @@ type Model struct {
 	AlertsUnavailable bool
 }
 
-// Alert is one active NWS alert. A zero Onset or Expires means NOAA gave none.
+// Alert is one active NWS alert. A zero Onset or Ends means NOAA gave none.
 type Alert struct {
 	Title, Description string
-	Onset, Expires     time.Time
+	Onset, Ends        time.Time
 }
 
 // Observed says which station measured the current conditions, and when.
@@ -85,6 +85,8 @@ type Day struct {
 	DewpointF    *float64
 	PressureInHg *float64
 	VisibilityMi *float64
+	// Overnight is the night after a daytime period, or nil when there is none.
+	Overnight *Day
 	// Sun is nil when the sun does not rise or set that date, or the place is unknown.
 	Sun *Daylight
 }
@@ -162,10 +164,13 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		m.Today = &today
 	}
 
-	m.Outfit = clothingRecommendation(fm, win, w, a)
+	// Dress for what the station measures now, then the forecast. The hourly report stays
+	// the forecast throughout.
+	outfitWin := win.withCurrent(current)
+	m.Outfit = clothingRecommendation(fm, outfitWin, w, a)
 	m.OutfitLowF = fm.Round(m.Outfit.Coldest)
 	m.OutfitHighF = fm.Round(m.Outfit.Warmest)
-	outfitRaw := win.Until(m.Outfit.Until)
+	outfitRaw := outfitWin.Until(m.Outfit.Until)
 	for _, h := range outfitRaw {
 		m.OutfitHours = append(m.OutfitHours, newHour(fm, h))
 	}
@@ -181,17 +186,17 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		}
 		m.Air = append(m.Air, row)
 	}
-	if aqi, pollutant, category := GetHighestAQIForToday(a); aqi >= 0 {
+	if aqi, pollutant, category := GetHighestAQIForToday(a, now); aqi >= 0 {
 		m.AQI = &AQI{Value: aqi, Pollutant: pollutant, Category: category}
 	}
-	m.AirStatus = airQualityStatus(a)
+	m.AirStatus = airQualityStatus(a, now)
 
 	for _, a := range w.Alerts {
 		m.Alerts = append(m.Alerts, Alert{
 			Title:       a.Title,
 			Description: a.Description,
 			Onset:       unixOrZero(a.Time, now.Location()),
-			Expires:     unixOrZero(a.Expires, now.Location()),
+			Ends:        unixOrZero(a.Ends, now.Location()),
 		})
 	}
 	m.AlertsUnavailable = w.AlertsUnavailable
@@ -220,15 +225,11 @@ func windString(speed float64, dir string, gust *float64, withFrom bool) string 
 }
 
 // airQualityStatus explains a missing AQI: a category without a number yet, or no data.
-func airQualityStatus(a []air.Forecast) string {
+func airQualityStatus(a []air.Forecast, now time.Time) string {
 	if len(a) == 0 {
 		return "unavailable"
 	}
-	today := a[0].DateForecast
-	for _, measurement := range a {
-		if measurement.DateForecast != today {
-			break
-		}
+	for _, measurement := range airOn(a, now) {
 		if measurement.Category.Name != "" {
 			return AQICategory(measurement.Category.Name) + " (numeric forecast pending)"
 		}
@@ -284,6 +285,10 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 	if high, ok := p.DayHigh(); ok {
 		rounded := f.Round(high)
 		d.High = &rounded
+	}
+	if p.Overnight != nil {
+		night := newDay(f, *p.Overnight)
+		d.Overnight = &night
 	}
 	return d
 }

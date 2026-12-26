@@ -152,6 +152,16 @@ func startSpinner(label string) {
 	}
 }
 
+// spin shows a spinner that Ctrl-C clears, until the returned function is called.
+func spin(label string) (stop func()) {
+	startSpinner(label)
+	restore := exitOnInterrupt(stopSpinner)
+	return func() {
+		stopSpinner()
+		restore()
+	}
+}
+
 // exitOnInterrupt makes Ctrl-C clear the spinner and exit at once, rather than leave a
 // half-drawn spinner line behind. The returned function restores the default handling.
 func exitOnInterrupt(stop func()) func() {
@@ -182,7 +192,7 @@ func getIPGeoData() (geolocation.Coordinates, error) {
 // the zip, it reuses the coordinates saved with it rather than looking them up again.
 func zipCoordinates(appConfig storage.AppConfig, zip string) (geolocation.Coordinates, error) {
 	pc, err := storage.LoadCallInfo(appConfig.CacheFile(storage.SavedCallFileName))
-	if err == nil && !pc.ByIP && pc.Coordinates.Zip == zip && pc.Coordinates.Latitude != "" && pc.Coordinates.Longitude != "" {
+	if err == nil && pc.ForZip(zip) && pc.Coordinates.Latitude != "" && pc.Coordinates.Longitude != "" {
 		return pc.Coordinates, nil
 	}
 	geoData, err := geolocation.GetGeoDataFromZip(geolocation.ZipCodeAPIAddress, zip)
@@ -215,6 +225,22 @@ func resolveRequest(appConfig storage.AppConfig) request {
 		r.fallback = defaultZip == ""
 	}
 	return r
+}
+
+// clearDefaultHint tells how to drop a saved default that cannot be used.
+const clearDefaultHint = "Clear it with: vaporwair -default=ip"
+
+// checkSavedDefault validates a request that came from the config file's default zip
+// code. Flags and places are checked as they are read; the config file is edited by
+// hand, and its zip code names a cache directory.
+func checkSavedDefault(req request) error {
+	if !req.fallback {
+		return nil
+	}
+	if err := geolocation.ValidateZip(req.Zip); err != nil {
+		return hintError{fmt.Errorf("default in the config file: %w", err), clearDefaultHint}
+	}
+	return nil
 }
 
 // GetCoordinates retrieves coordinates for the resolved request. The bool reports whether
@@ -381,11 +407,34 @@ func setupConfiguration() (storage.AppConfig, error) {
 	return appConfig, nil
 }
 
+// wantsAir reports whether air quality can be asked for: AirNow needs a key and a zip code.
+func wantsAir(config storage.Config, coords geolocation.Coordinates) bool {
+	return config.AirNowAPIKey != "" && coords.Zip != ""
+}
+
+// fetchAir retrieves the air quality forecast. It is nil when it was not fetched, which
+// the cache keeps apart from an empty forecast.
+func fetchAir(coords geolocation.Coordinates, config storage.Config) ([]air.Forecast, error) {
+	if !wantsAir(config, coords) {
+		return nil, nil
+	}
+	forecast, err := air.GetForecast(air.BuildAirNowURL(air.AirNowAddress, coords.Zip, config.AirNowAPIKey))
+	if err != nil {
+		return nil, err
+	}
+	return forecast, nil
+}
+
+// noteNoAir notes why a report has no air quality.
+func noteNoAir(reason any) {
+	notes = append(notes, fmt.Sprintf("Air quality unavailable: %v", reason))
+}
+
 // fetchForecasts retrieves weather and air quality forecasts for given coordinates at now.
 func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now time.Time) (weather.Forecast, []air.Forecast, error) {
 	type airResult struct {
 		forecast []air.Forecast
-		note     string // non-empty when AirNow failed; reported, not fatal
+		err      error // reported in a note, not fatal
 	}
 	weatherChan := make(chan weather.Forecast, 1)
 	airChan := make(chan airResult, 1)
@@ -401,17 +450,8 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now t
 	}()
 
 	go func() {
-		if config.AirNowAPIKey != "" && coords.Zip != "" {
-			anURL := air.BuildAirNowURL(air.AirNowAddress, coords.Zip, config.AirNowAPIKey)
-			forecast, err := air.GetForecast(anURL)
-			var note string
-			if err != nil {
-				note = fmt.Sprintf("Air quality unavailable: %v", err)
-			}
-			airChan <- airResult{forecast, note}
-		} else {
-			airChan <- airResult{forecast: []air.Forecast{}}
-		}
+		forecast, err := fetchAir(coords, config)
+		airChan <- airResult{forecast, err}
 	}()
 
 	select {
@@ -419,8 +459,8 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now t
 		return weather.Forecast{}, nil, err
 	case wf := <-weatherChan:
 		ar := <-airChan
-		if ar.note != "" {
-			notes = append(notes, ar.note)
+		if ar.err != nil {
+			noteNoAir(ar.err)
 		}
 		return wf, ar.forecast, nil
 	case <-time.After(30 * time.Second):
@@ -429,13 +469,10 @@ func fetchForecasts(coords geolocation.Coordinates, config storage.Config, now t
 }
 
 // loadCachedForecasts returns the saved entry when the cache policy accepts it for the
-// request. allowStale is set when a fetch failed. A missing air forecast is reported as
-// a note while the rest of the entry is used.
+// request. allowStale is set when a fetch failed. An entry without an air forecast is
+// still used; its Air is nil.
 func loadCachedForecasts(p cache.Cache, req cache.Request, now time.Time, allowStale bool) (cache.Entry, bool) {
-	entry, ok, err := p.Lookup(req, now, allowStale)
-	if ok && errors.Is(err, cache.ErrNoAir) {
-		notes = append(notes, "Air quality unavailable (no cached air forecast)")
-	}
+	entry, ok, _ := p.Lookup(req, now, allowStale) // the only error with ok is ErrNoAir
 	return entry, ok
 }
 
@@ -452,6 +489,8 @@ const (
 type loaded struct {
 	cache.Entry
 	source source
+	// unsaved is true when the entry holds something the cache does not.
+	unsaved bool
 }
 
 // cachedAt is when a cached forecast was saved, or the zero time for a fetched one.
@@ -482,25 +521,43 @@ func load(appConfig storage.AppConfig, req request, now time.Time) (loaded, erro
 	appConfig = appConfig.ForLocation(req.Zip)
 	policy := cache.Policy{Store: cache.DiskStore{AppConfig: appConfig}}
 	if entry, ok := loadCachedForecasts(policy, req.Request, now, false); ok {
-		return loaded{entry, fromCache}, nil
+		return addMissingAir(loaded{Entry: entry, source: fromCache}, appConfig.Config), nil
 	}
 
 	entry, err := fetch(appConfig, req, now)
 	if err == nil {
-		return loaded{entry, fetched}, nil
+		return loaded{Entry: entry, source: fetched, unsaved: true}, nil
 	}
 	if entry, ok := loadCachedForecasts(policy, req.Request, now, true); ok {
 		notes = append(notes, fmt.Sprintf("Showing the last saved forecast: %v", err))
-		return loaded{entry, fromStaleCache}, nil
+		if entry.Air == nil && wantsAir(appConfig.Config, entry.Call.Coordinates) {
+			noteNoAir("no cached air forecast")
+		}
+		return loaded{Entry: entry, source: fromStaleCache}, nil
 	}
 	return loaded{}, err
 }
 
+// addMissingAir fetches the air forecast a fresh cache entry lacks, because AirNow failed
+// or there was no API key when it was saved. The entry keeps its age.
+func addMissingAir(f loaded, config storage.Config) loaded {
+	coords := f.Call.Coordinates
+	if f.Air != nil || !wantsAir(config, coords) {
+		return f
+	}
+	defer spin("Fetching air quality...")()
+	forecast, err := fetchAir(coords, config)
+	if err != nil {
+		noteNoAir(err)
+		return f
+	}
+	f.Air, f.unsaved = forecast, true
+	return f
+}
+
 // fetch locates the request and fetches its forecasts, with a spinner while it waits.
 func fetch(appConfig storage.AppConfig, req request, now time.Time) (cache.Entry, error) {
-	startSpinner("Fetching forecast...")
-	defer exitOnInterrupt(stopSpinner)()
-	defer func() { stopSpinner() }()
+	defer spin("Fetching forecast...")()
 
 	coordinates, byIP, err := GetCoordinates(appConfig, req)
 	if err != nil {
@@ -575,25 +632,15 @@ func applyDefaultFlag(appConfig *storage.AppConfig) {
 	switch {
 	case clearDefault:
 		appConfig.Config.DefaultZipCode = ""
-		// The cache may hold the old default's forecast; fetch the IP location instead.
-		if zipCode == "" {
-			useCurrentLocation = true
-		}
 	case defaultZip != "":
 		appConfig.Config.DefaultZipCode = defaultZip
 	}
 }
 
-// saveDefaultZip saves a -default request for later runs and says so, since a change to
-// later runs should never be a surprise. saved is the default before this run.
-func saveDefaultZip(configFile, saved string) {
-	want := saved
-	switch {
-	case clearDefault:
-		want = ""
-	case defaultZip != "":
-		want = defaultZip
-	}
+// saveDefaultZip saves want as the default for later runs and says so, since a change to
+// later runs should never be a surprise. saved is the default before this run, and an
+// empty want clears it.
+func saveDefaultZip(configFile, saved, want string) {
 	if want == saved {
 		return
 	}
@@ -606,6 +653,22 @@ func saveDefaultZip(configFile, saved string) {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "Note: %s is now your default location (-default=ip clears it)\n", want)
+}
+
+// saveNewDefault saves a -default zip code once it is known to exist. A run that served
+// it has already looked it up; otherwise it is looked up here, so a zip code that does
+// not exist never becomes the default.
+func saveNewDefault(appConfig storage.AppConfig, served storage.APICallInfo, saved, zip string) {
+	if zip == "" || zip == saved {
+		return
+	}
+	if !served.ForZip(zip) {
+		if _, err := zipCoordinates(appConfig.ForLocation(zip), zip); err != nil {
+			fmt.Fprintf(os.Stderr, "Note: your default location is unchanged; could not look up %s: %v\n", zip, err)
+			return
+		}
+	}
+	saveDefaultZip(appConfig.ConfigFile(), saved, zip)
 }
 
 // selectReport parses and checks args, and returns the chosen report. The report name may
@@ -871,19 +934,27 @@ func main() {
 	}
 	savedDefault := appConfig.Config.DefaultZipCode
 	applyDefaultFlag(&appConfig)
+	// Clearing needs nothing from the forecast, so it holds even when the run fails.
+	if clearDefault {
+		saveDefaultZip(appConfig.ConfigFile(), savedDefault, "")
+	}
 
-	f, err := load(appConfig, resolveRequest(appConfig), t)
+	req := resolveRequest(appConfig)
+	if err := checkSavedDefault(req); err != nil {
+		fatal(err)
+	}
+	f, err := load(appConfig, req, t)
 	if err != nil {
 		fatal(err)
 	}
 	m := render(r, t, f, report.Settings{Hours: hourRange, Comfort: appConfig.Config.Comfort})
 	// Saved after printing, so the report never waits on the disk.
-	if f.source == fetched {
+	if f.unsaved {
 		if err := locationCache(appConfig, f.Call).Save(f.Entry); err != nil {
 			fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
 		}
 	}
-	saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+	saveNewDefault(appConfig, f.Call, savedDefault, defaultZip)
 	if alertStatus {
 		os.Exit(alertExitCode(m, f.stale()))
 	}

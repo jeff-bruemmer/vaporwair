@@ -46,8 +46,7 @@ func FormatCoordinates(gd GeoData) Coordinates {
 
 // ZipCodeResponse represents the response from zippopotam.us API
 type ZipCodeResponse struct {
-	PostCode string `json:"post code"`
-	Places   []struct {
+	Places []struct {
 		PlaceName string `json:"place name"`
 		Longitude string `json:"longitude"`
 		Latitude  string `json:"latitude"`
@@ -158,5 +157,7 @@ func GetGeoDataFromZip(addr, zipCode string) (GeoData, error) {
 		return gd, fmt.Errorf("invalid longitude data in zip code response: %w", err)
 	}
 
-	return GeoData{City: place.PlaceName, Zip: zipResp.PostCode, Lat: lat, Lon: lon}, nil
+	// Zip is the validated request, not the response's post code: it names the cache
+	// directory, and the cache is looked up by the request.
+	return GeoData{City: place.PlaceName, Zip: zipCode, Lat: lat, Lon: lon}, nil
 }

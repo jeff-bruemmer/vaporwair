@@ -59,7 +59,8 @@ func (a apiForecast) toForecast() Forecast {
 	}
 }
 
-const AirNowAddress = "https://www.airnowapi.org/aq/forecast/current/?format=application/json&"
+// AirNowAddress is the forecast endpoint. It is a var so tests can point it at a fake server.
+var AirNowAddress = "https://www.airnowapi.org/aq/forecast/current/?format=application/json&"
 
 // BuildAirNowURL creates http address for dialer to call Air Now API.
 func BuildAirNowURL(addr string, zipCode string, apiKey string) string {
