@@ -181,10 +181,10 @@ func BuildWith(w weather.Forecast, a []air.Forecast, fm Formatter, s Settings) M
 		}
 		m.Air = append(m.Air, row)
 	}
-	if aqi, pollutant, category := GetHighestAQIForToday(a); aqi >= 0 {
+	if aqi, pollutant, category := GetHighestAQIForToday(a, now); aqi >= 0 {
 		m.AQI = &AQI{Value: aqi, Pollutant: pollutant, Category: category}
 	}
-	m.AirStatus = airQualityStatus(a)
+	m.AirStatus = airQualityStatus(a, now)
 
 	for _, a := range w.Alerts {
 		m.Alerts = append(m.Alerts, Alert{
@@ -220,15 +220,11 @@ func windString(speed float64, dir string, gust *float64, withFrom bool) string 
 }
 
 // airQualityStatus explains a missing AQI: a category without a number yet, or no data.
-func airQualityStatus(a []air.Forecast) string {
+func airQualityStatus(a []air.Forecast, now time.Time) string {
 	if len(a) == 0 {
 		return "unavailable"
 	}
-	today := a[0].DateForecast
-	for _, measurement := range a {
-		if measurement.DateForecast != today {
-			break
-		}
+	for _, measurement := range airOn(a, now) {
 		if measurement.Category.Name != "" {
 			return AQICategory(measurement.Category.Name) + " (numeric forecast pending)"
 		}

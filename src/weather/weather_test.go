@@ -891,3 +891,25 @@ func TestDayHighAndLow(t *testing.T) {
 		t.Errorf("TemperatureMin for a night period = %v, want 50", night.TemperatureMin)
 	}
 }
+
+// An alert is in effect until its event ends, which NOAA's "expires" does not say.
+func TestAlertEnd(t *testing.T) {
+	const expires, ends = "2025-10-25T22:00:00-04:00", "2025-10-26T18:00:00-04:00"
+	tests := []struct {
+		name  string
+		props NOAAAlertProperties
+		want  float64
+	}{
+		{"ends is after the message expires", NOAAAlertProperties{Expires: expires, Ends: ends}, unixSeconds(ends)},
+		{"null ends falls back to expires", NOAAAlertProperties{Expires: expires}, unixSeconds(expires)},
+		{"neither given", NOAAAlertProperties{}, 0},
+	}
+	for _, tt := range tests {
+		if got := alertEnd(tt.props); got != tt.want || (tt.want == 0) != (got == 0) {
+			t.Errorf("%s: alertEnd = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+	if unixSeconds(ends) <= unixSeconds(expires) {
+		t.Fatal("the test's times do not parse in order")
+	}
+}

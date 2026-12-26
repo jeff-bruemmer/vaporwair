@@ -60,6 +60,8 @@ type DataBlock struct {
 	Data []DataPoint `json:"data"`
 }
 
+// Alert is one NWS alert. Time is its onset and Expires is when its event ends, both in
+// Unix seconds, with 0 for a time NOAA did not give.
 type Alert struct {
 	Title       string  `json:"title"`
 	Description string  `json:"description"`
@@ -107,7 +109,10 @@ type NOAAAlertProperties struct {
 	Event       string `json:"event"`
 	Description string `json:"description"`
 	Onset       string `json:"onset"`
-	Expires     string `json:"expires"`
+	// Expires is when the alert message lapses, which is often before the event is over.
+	Expires string `json:"expires"`
+	// Ends is when the event is over. NOAA leaves it null for some alerts.
+	Ends string `json:"ends"`
 }
 
 // NOAA Observation Station structures
@@ -461,6 +466,21 @@ func celsiusToFahrenheit(c float64) float64 {
 	return (c * 9.0 / 5.0) + 32.0
 }
 
+// unixSeconds reads an RFC 3339 time as Unix seconds, or returns 0 when s is not one.
+func unixSeconds(s string) float64 {
+	t, err := time.Parse(time.RFC3339, s)
+	if err != nil {
+		return 0
+	}
+	return float64(t.Unix())
+}
+
+// alertEnd is when an alert's event ends: NOAA's "ends", or its "expires" when "ends"
+// is null. An alert is in effect until then, even after its message has expired.
+func alertEnd(p NOAAAlertProperties) float64 {
+	return cmp.Or(unixSeconds(p.Ends), unixSeconds(p.Expires))
+}
+
 // GetNOAAAlerts retrieves active weather alerts for coordinates. An error means the
 // alerts could not be checked, which callers must not report as no alerts.
 func GetNOAAAlerts(c geolocation.Coordinates) ([]Alert, error) {
@@ -484,19 +504,11 @@ func GetNOAAAlerts(c geolocation.Coordinates) ([]Alert, error) {
 	for _, feature := range alertResp.Features {
 		props := feature.Properties
 
-		var onset, expires float64
-		if t, err := time.Parse(time.RFC3339, props.Onset); err == nil {
-			onset = float64(t.Unix())
-		}
-		if t, err := time.Parse(time.RFC3339, props.Expires); err == nil {
-			expires = float64(t.Unix())
-		}
-
 		alerts = append(alerts, Alert{
 			Title:       props.Event,
 			Description: props.Description,
-			Time:        onset,
-			Expires:     expires,
+			Time:        unixSeconds(props.Onset),
+			Expires:     alertEnd(props),
 		})
 	}
 	return alerts, nil

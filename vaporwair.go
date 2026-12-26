@@ -575,10 +575,6 @@ func applyDefaultFlag(appConfig *storage.AppConfig) {
 	switch {
 	case clearDefault:
 		appConfig.Config.DefaultZipCode = ""
-		// The cache may hold the old default's forecast; fetch the IP location instead.
-		if zipCode == "" {
-			useCurrentLocation = true
-		}
 	case defaultZip != "":
 		appConfig.Config.DefaultZipCode = defaultZip
 	}
@@ -606,6 +602,24 @@ func saveDefaultZip(configFile, saved string) {
 		return
 	}
 	fmt.Fprintf(os.Stderr, "Note: %s is now your default location (-default=ip clears it)\n", want)
+}
+
+// checkNewDefault reports why a -default zip code must not be saved. A run that served
+// it has already looked it up; otherwise lookup does, so a zip code that does not exist
+// never becomes the default.
+func checkNewDefault(served storage.APICallInfo, lookup func(zip string) error) error {
+	if defaultZip == "" || (!served.ByIP && served.Coordinates.Zip == defaultZip) {
+		return nil
+	}
+	return lookup(defaultZip)
+}
+
+// lookupZip reports whether a zip code can be located.
+func lookupZip(appConfig storage.AppConfig) func(zip string) error {
+	return func(zip string) error {
+		_, err := zipCoordinates(appConfig.ForLocation(zip), zip)
+		return err
+	}
 }
 
 // selectReport parses and checks args, and returns the chosen report. The report name may
@@ -871,6 +885,10 @@ func main() {
 	}
 	savedDefault := appConfig.Config.DefaultZipCode
 	applyDefaultFlag(&appConfig)
+	// Clearing needs nothing from the forecast, so it holds even when the run fails.
+	if clearDefault {
+		saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+	}
 
 	f, err := load(appConfig, resolveRequest(appConfig), t)
 	if err != nil {
@@ -883,7 +901,13 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
 		}
 	}
-	saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+	if defaultZip != "" {
+		if err := checkNewDefault(f.Call, lookupZip(appConfig)); err != nil {
+			fmt.Fprintf(os.Stderr, "Note: your default location is unchanged; could not look up %s: %v\n", defaultZip, err)
+		} else {
+			saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+		}
+	}
 	if alertStatus {
 		os.Exit(alertExitCode(m, f.stale()))
 	}

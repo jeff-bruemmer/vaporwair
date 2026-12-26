@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jeff-bruemmer/vaporwair/src/air"
 )
 
 // TestModelResolvesFactsOnce builds the shared fixture and checks the values both
@@ -132,5 +134,37 @@ func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 	fields := strings.Fields(row)
 	if len(fields) < 9 || fields[1] != "11" || fields[2] != "-2" || fields[3] != "0" || fields[8] != "-" {
 		t.Errorf("hourly row = %q, want rounded 11/-2, no dewpoint, and no gust", row)
+	}
+}
+
+// Today's air quality is the rows dated today, wherever they sit in AirNow's answer.
+func TestAirQualityIsForToday(t *testing.T) {
+	now := time.Date(2026, time.October, 6, 9, 0, 0, 0, time.UTC)
+	row := func(days int, pollutant string, aqi int, category string) air.Forecast {
+		date := now.AddDate(0, 0, days).Format(airDateLayout)
+		return air.Forecast{DateForecast: date, ParameterName: pollutant, AQI: aqi, Category: air.Category{Name: category}}
+	}
+	tests := []struct {
+		name       string
+		rows       []air.Forecast
+		wantAQI    int
+		wantStatus string
+	}{
+		{"no rows", nil, -1, "unavailable"},
+		{"only tomorrow", []air.Forecast{row(1, "PM2.5", 155, "Unhealthy")}, -1, "forecast not yet available"},
+		{"grouped by pollutant", []air.Forecast{
+			row(0, "O3", 42, "Good"), row(1, "O3", 60, "Moderate"), row(0, "PM2.5", 155, "Unhealthy"),
+		}, 155, "Good (numeric forecast pending)"},
+		{"today has a category but no number", []air.Forecast{
+			row(1, "O3", 60, "Moderate"), row(0, "O3", -1, "Moderate"),
+		}, -1, "Moderate (numeric forecast pending)"},
+	}
+	for _, tt := range tests {
+		if got, _, _ := GetHighestAQIForToday(tt.rows, now); got != tt.wantAQI {
+			t.Errorf("%s: AQI = %d, want %d", tt.name, got, tt.wantAQI)
+		}
+		if got := airQualityStatus(tt.rows, now); got != tt.wantStatus {
+			t.Errorf("%s: status = %q, want %q", tt.name, got, tt.wantStatus)
+		}
 	}
 }

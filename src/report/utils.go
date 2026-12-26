@@ -60,24 +60,29 @@ func FormatTemperatureWithFeelsLike(tw *tabwriter.Writer, label string, actual, 
 	}
 }
 
-// GetHighestAQIForToday finds the maximum AQI value from today's air quality forecasts.
-// Returns the AQI value, pollutant particle name, and category description.
-// Returns (-1, "", "") if no valid data is available.
-func GetHighestAQIForToday(a []air.Forecast) (aqi int, particle, category string) {
-	if len(a) == 0 {
-		return -1, "", ""
-	}
+// airDateLayout is the form of an AirNow forecast date.
+const airDateLayout = "2006-01-02"
 
-	today := a[0].DateForecast
+// airOn returns the forecasts for date's day, in any order. AirNow dates are the
+// location's, so date must be in the forecast's time zone.
+func airOn(a []air.Forecast, date time.Time) []air.Forecast {
+	day := date.Format(airDateLayout)
+	var on []air.Forecast
+	for _, f := range a {
+		if strings.TrimSpace(f.DateForecast) == day {
+			on = append(on, f)
+		}
+	}
+	return on
+}
+
+// GetHighestAQIForToday finds the maximum AQI value among the air quality forecasts for
+// now's date. Returns the AQI value, pollutant particle name, and category description.
+// Returns (-1, "", "") if no valid data is available.
+func GetHighestAQIForToday(a []air.Forecast, now time.Time) (aqi int, particle, category string) {
 	aqi = -1
 
-	for _, measurement := range a {
-		if measurement.DateForecast != today {
-			break
-		}
-		if measurement.AQI < 0 {
-			continue
-		}
+	for _, measurement := range airOn(a, now) {
 		if measurement.AQI > aqi {
 			aqi = measurement.AQI
 			particle = measurement.ParameterName
@@ -271,7 +276,7 @@ func DropPast(w weather.Forecast, a []air.Forecast, now time.Time) (weather.Fore
 
 	// AirNow dates are the location's, so "today" is too. Without a zone, now's will do.
 	loc, _ := Location(w, now.Location())
-	today := now.In(loc).Format("2006-01-02")
+	today := now.In(loc).Format(airDateLayout)
 	var current []air.Forecast
 	for _, f := range a {
 		if strings.TrimSpace(f.DateForecast) >= today {

@@ -250,8 +250,8 @@ func TestSelectReportErrorHints(t *testing.T) {
 	}
 }
 
-// -default=ip clears the saved default and uses IP location for this run, so a cache for
-// the old default is not shown as the IP location.
+// -default=ip clears the saved default and asks for the IP location's own cache, which
+// still serves the run offline.
 func TestDefaultIPClearsDefault(t *testing.T) {
 	resetOptions(t)
 	if _, err := selectReport(newFlagSet(), []string{"-default=IP"}); err != nil {
@@ -262,11 +262,48 @@ func TestDefaultIPClearsDefault(t *testing.T) {
 	}
 	a := storage.AppConfig{Config: storage.Config{DefaultZipCode: "05401"}}
 	applyDefaultFlag(&a)
-	if a.Config.DefaultZipCode != "" || !useCurrentLocation {
+	if a.Config.DefaultZipCode != "" || useCurrentLocation {
 		t.Errorf("after -default=ip: default %q current %v", a.Config.DefaultZipCode, useCurrentLocation)
 	}
-	if got := resolveRequest(a); !got.ByIP {
-		t.Errorf("after -default=ip: request %+v, want an IP request", got.Request)
+	if got := resolveRequest(a); got.Request != (cache.Request{}) {
+		t.Errorf("after -default=ip: request %+v, want the cacheable IP request", got.Request)
+	}
+}
+
+// A -default the run did not serve is looked up before it is saved.
+func TestCheckNewDefault(t *testing.T) {
+	const want = "05401"
+	served := func(zip string, byIP bool) storage.APICallInfo {
+		return storage.APICallInfo{Coordinates: geolocation.Coordinates{Zip: zip}, ByIP: byIP}
+	}
+	notFound := errors.New("not found")
+	tests := []struct {
+		name       string
+		defaultZip string
+		served     storage.APICallInfo
+		lookupErr  error
+		wantLookup bool
+		wantErr    error
+	}{
+		{"no -default", "", served("10001", false), notFound, false, nil},
+		{"the run served it", want, served(want, false), notFound, false, nil},
+		{"-zip served elsewhere", want, served("10001", false), nil, true, nil},
+		{"-current is in the same zip", want, served(want, true), nil, true, nil},
+		{"the lookup fails", want, served("10001", false), notFound, true, notFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			resetOptions(t)
+			defaultZip = tt.defaultZip
+			looked := false
+			err := checkNewDefault(tt.served, func(zip string) error {
+				looked = zip == want
+				return tt.lookupErr
+			})
+			if looked != tt.wantLookup || !errors.Is(err, tt.wantErr) {
+				t.Errorf("looked up %v, err %v; want %v, %v", looked, err, tt.wantLookup, tt.wantErr)
+			}
+		})
 	}
 }
 
