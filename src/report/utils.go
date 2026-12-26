@@ -61,7 +61,7 @@ func FormatTemperatureWithFeelsLike(tw *tabwriter.Writer, label string, actual, 
 }
 
 // airDateLayout is the form of an AirNow forecast date.
-const airDateLayout = "2006-01-02"
+const airDateLayout = time.DateOnly
 
 // airOn returns the forecasts for date's day, in any order. AirNow dates are the
 // location's, so date must be in the forecast's time zone.

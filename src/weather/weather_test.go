@@ -894,22 +894,21 @@ func TestDayHighAndLow(t *testing.T) {
 
 // An alert is in effect until its event ends, which NOAA's "expires" does not say.
 func TestAlertEnd(t *testing.T) {
-	const expires, ends = "2025-10-25T22:00:00-04:00", "2025-10-26T18:00:00-04:00"
+	expiresAt := time.Date(2025, time.October, 25, 22, 0, 0, 0, time.UTC)
+	endsAt := expiresAt.Add(20 * time.Hour)
+	expires, ends := expiresAt.Format(time.RFC3339), endsAt.Format(time.RFC3339)
 	tests := []struct {
 		name  string
 		props NOAAAlertProperties
 		want  float64
 	}{
-		{"ends is after the message expires", NOAAAlertProperties{Expires: expires, Ends: ends}, unixSeconds(ends)},
-		{"null ends falls back to expires", NOAAAlertProperties{Expires: expires}, unixSeconds(expires)},
+		{"ends is after the message expires", NOAAAlertProperties{Expires: expires, Ends: ends}, float64(endsAt.Unix())},
+		{"null ends falls back to expires", NOAAAlertProperties{Expires: expires}, float64(expiresAt.Unix())},
 		{"neither given", NOAAAlertProperties{}, 0},
 	}
 	for _, tt := range tests {
-		if got := alertEnd(tt.props); got != tt.want || (tt.want == 0) != (got == 0) {
+		if got := alertEnd(tt.props); got != tt.want {
 			t.Errorf("%s: alertEnd = %v, want %v", tt.name, got, tt.want)
 		}
-	}
-	if unixSeconds(ends) <= unixSeconds(expires) {
-		t.Fatal("the test's times do not parse in order")
 	}
 }

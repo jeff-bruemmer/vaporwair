@@ -66,11 +66,11 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 		Expires:     float64(now.Add(20 * time.Hour).Unix()),
 	}}
 
-	today := now.Format("2006-01-02")
+	today := now.Format(airDateLayout)
 	a := []air.Forecast{
 		{DateForecast: today, ParameterName: "O3", AQI: 42, Category: air.Category{Number: 1, Name: "Good"}},
 		{DateForecast: today, ParameterName: "PM2.5", AQI: 155, Category: air.Category{Number: 4, Name: "Unhealthy"}},
-		{DateForecast: now.AddDate(0, 0, 1).Format("2006-01-02"), ParameterName: "PM2.5", AQI: -1, Category: air.Category{Number: 2, Name: "Moderate"}},
+		{DateForecast: now.AddDate(0, 0, 1).Format(airDateLayout), ParameterName: "PM2.5", AQI: -1, Category: air.Category{Number: 2, Name: "Moderate"}},
 	}
 	return w, a
 }
@@ -288,7 +288,7 @@ func TestNextHoursMatchesHourlyColumns(t *testing.T) {
 // Each day's pollutants are sorted, so rows line up from day to day.
 func TestAirPollutantsSorted(t *testing.T) {
 	w, _ := fixtureForecast()
-	today := time.Now().Format("2006-01-02")
+	today := time.Now().Format(airDateLayout)
 	a := []air.Forecast{
 		{DateForecast: today, ParameterName: "PM2.5", AQI: 25, Category: air.Category{Name: "Good"}},
 		{DateForecast: today, ParameterName: "OZONE", AQI: 30, Category: air.Category{Name: "Good"}},

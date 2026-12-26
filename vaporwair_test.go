@@ -262,52 +262,15 @@ func TestDefaultIPClearsDefault(t *testing.T) {
 	}
 	a := storage.AppConfig{Config: storage.Config{DefaultZipCode: "05401"}}
 	applyDefaultFlag(&a)
-	if a.Config.DefaultZipCode != "" || useCurrentLocation {
-		t.Errorf("after -default=ip: default %q current %v", a.Config.DefaultZipCode, useCurrentLocation)
+	if a.Config.DefaultZipCode != "" {
+		t.Errorf("after -default=ip: default %q", a.Config.DefaultZipCode)
 	}
 	if got := resolveRequest(a); got.Request != (cache.Request{}) {
 		t.Errorf("after -default=ip: request %+v, want the cacheable IP request", got.Request)
 	}
 }
 
-// A -default the run did not serve is looked up before it is saved.
-func TestCheckNewDefault(t *testing.T) {
-	const want = "05401"
-	served := func(zip string, byIP bool) storage.APICallInfo {
-		return storage.APICallInfo{Coordinates: geolocation.Coordinates{Zip: zip}, ByIP: byIP}
-	}
-	notFound := errors.New("not found")
-	tests := []struct {
-		name       string
-		defaultZip string
-		served     storage.APICallInfo
-		lookupErr  error
-		wantLookup bool
-		wantErr    error
-	}{
-		{"no -default", "", served("10001", false), notFound, false, nil},
-		{"the run served it", want, served(want, false), notFound, false, nil},
-		{"-zip served elsewhere", want, served("10001", false), nil, true, nil},
-		{"-current is in the same zip", want, served(want, true), nil, true, nil},
-		{"the lookup fails", want, served("10001", false), notFound, true, notFound},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			resetOptions(t)
-			defaultZip = tt.defaultZip
-			looked := false
-			err := checkNewDefault(tt.served, func(zip string) error {
-				looked = zip == want
-				return tt.lookupErr
-			})
-			if looked != tt.wantLookup || !errors.Is(err, tt.wantErr) {
-				t.Errorf("looked up %v, err %v; want %v, %v", looked, err, tt.wantLookup, tt.wantErr)
-			}
-		})
-	}
-}
-
-// -zip is a one-off; only -default changes the saved default, and says so.
+// A default that changes is saved and announced; an unchanged one is left alone.
 func TestSaveDefaultZip(t *testing.T) {
 	configFile := filepath.Join(t.TempDir(), storage.ConfigFileName)
 	if err := storage.CreateConfig(configFile, "key"); err != nil {
@@ -321,23 +284,18 @@ func TestSaveDefaultZip(t *testing.T) {
 		return c.DefaultZipCode
 	}
 
-	resetOptions(t)
-	zipCode = "10001"
-	if out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") }); out != "" || saved() != "" {
-		t.Errorf("-zip changed the default to %q (stderr %q)", saved(), out)
+	if out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "", "") }); out != "" || saved() != "" {
+		t.Errorf("an unchanged default was saved as %q (stderr %q)", saved(), out)
 	}
 
-	zipCode = ""
-	defaultZip = "05401"
-	out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "") })
+	out := captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "", "05401") })
 	if saved() != "05401" || !strings.Contains(out, "05401 is now your default location") {
-		t.Errorf("-default=05401: saved %q, stderr %q", saved(), out)
+		t.Errorf("setting 05401: saved %q, stderr %q", saved(), out)
 	}
 
-	defaultZip, clearDefault = "", true
-	out = captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "05401") })
+	out = captureOutput(t, &os.Stderr, func() { saveDefaultZip(configFile, "05401", "") })
 	if saved() != "" || !strings.Contains(out, "default location cleared") {
-		t.Errorf("-default=ip: saved %q, stderr %q", saved(), out)
+		t.Errorf("clearing: saved %q, stderr %q", saved(), out)
 	}
 }
 

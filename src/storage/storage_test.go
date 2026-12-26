@@ -379,3 +379,25 @@ func TestConfigComfortAndPlaces(t *testing.T) {
 		t.Error("want an error for a zero-hour window")
 	}
 }
+
+// A call is for a zip only when it was located by that zip code.
+func TestForZip(t *testing.T) {
+	const zip = "05401"
+	tests := []struct {
+		name   string
+		served string
+		byIP   bool
+		want   bool
+	}{
+		{"located by this zip", zip, false, true},
+		{"located by another zip", "10001", false, false},
+		{"located by IP in the same zip", zip, true, false},
+	}
+	for _, tt := range tests {
+		call := APICallInfo{ByIP: tt.byIP}
+		call.Coordinates.Zip = tt.served
+		if got := call.ForZip(zip); got != tt.want {
+			t.Errorf("%s: ForZip = %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}

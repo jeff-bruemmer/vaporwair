@@ -86,7 +86,7 @@ func matches(req Request, call storage.APICallInfo) bool {
 	if req.Zip == "" {
 		return call.ByIP
 	}
-	return !call.ByIP && call.Coordinates.Zip == req.Zip
+	return call.ForZip(req.Zip)
 }
 
 // DiskStore is the Store adapter over the cache files in a storage.AppConfig.

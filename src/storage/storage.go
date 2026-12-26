@@ -88,6 +88,10 @@ type APICallInfo struct {
 	ByIP bool `json:",omitempty"`
 }
 
+// ForZip reports whether the call located zip by its zip code. A call located by IP is
+// not for a zip, even when its coordinates carry one.
+func (c APICallInfo) ForZip(zip string) bool { return !c.ByIP && c.Coordinates.Zip == zip }
+
 // ConfigDir returns $XDG_CONFIG_HOME/vaporwair, or ~/.config/vaporwair.
 func ConfigDir() (string, error) { return xdgDir("XDG_CONFIG_HOME", ".config") }
 

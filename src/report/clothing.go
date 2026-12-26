@@ -132,7 +132,7 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 	}
 
 	// Air quality: one note per category, advice rather than gear
-	if aqi, particle, category := GetHighestAQIForToday(a, fm.Now()); aqi >= 0 {
+	if aqi, particle, category := GetHighestAQIForToday(a, win.now); aqi >= 0 {
 		switch category {
 		case "Unhealthy for Sensitive Groups":
 			addNote(notePrioritySafety, "Air unhealthy for sensitive groups (%s) - limit prolonged outdoor exertion", particle)

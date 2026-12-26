@@ -182,7 +182,7 @@ func getIPGeoData() (geolocation.Coordinates, error) {
 // the zip, it reuses the coordinates saved with it rather than looking them up again.
 func zipCoordinates(appConfig storage.AppConfig, zip string) (geolocation.Coordinates, error) {
 	pc, err := storage.LoadCallInfo(appConfig.CacheFile(storage.SavedCallFileName))
-	if err == nil && !pc.ByIP && pc.Coordinates.Zip == zip && pc.Coordinates.Latitude != "" && pc.Coordinates.Longitude != "" {
+	if err == nil && pc.ForZip(zip) && pc.Coordinates.Latitude != "" && pc.Coordinates.Longitude != "" {
 		return pc.Coordinates, nil
 	}
 	geoData, err := geolocation.GetGeoDataFromZip(geolocation.ZipCodeAPIAddress, zip)
@@ -580,16 +580,10 @@ func applyDefaultFlag(appConfig *storage.AppConfig) {
 	}
 }
 
-// saveDefaultZip saves a -default request for later runs and says so, since a change to
-// later runs should never be a surprise. saved is the default before this run.
-func saveDefaultZip(configFile, saved string) {
-	want := saved
-	switch {
-	case clearDefault:
-		want = ""
-	case defaultZip != "":
-		want = defaultZip
-	}
+// saveDefaultZip saves want as the default for later runs and says so, since a change to
+// later runs should never be a surprise. saved is the default before this run, and an
+// empty want clears it.
+func saveDefaultZip(configFile, saved, want string) {
 	if want == saved {
 		return
 	}
@@ -604,22 +598,20 @@ func saveDefaultZip(configFile, saved string) {
 	fmt.Fprintf(os.Stderr, "Note: %s is now your default location (-default=ip clears it)\n", want)
 }
 
-// checkNewDefault reports why a -default zip code must not be saved. A run that served
-// it has already looked it up; otherwise lookup does, so a zip code that does not exist
-// never becomes the default.
-func checkNewDefault(served storage.APICallInfo, lookup func(zip string) error) error {
-	if defaultZip == "" || (!served.ByIP && served.Coordinates.Zip == defaultZip) {
-		return nil
+// saveNewDefault saves a -default zip code once it is known to exist. A run that served
+// it has already looked it up; otherwise it is looked up here, so a zip code that does
+// not exist never becomes the default.
+func saveNewDefault(appConfig storage.AppConfig, served storage.APICallInfo, saved, zip string) {
+	if zip == "" || zip == saved {
+		return
 	}
-	return lookup(defaultZip)
-}
-
-// lookupZip reports whether a zip code can be located.
-func lookupZip(appConfig storage.AppConfig) func(zip string) error {
-	return func(zip string) error {
-		_, err := zipCoordinates(appConfig.ForLocation(zip), zip)
-		return err
+	if !served.ForZip(zip) {
+		if _, err := zipCoordinates(appConfig.ForLocation(zip), zip); err != nil {
+			fmt.Fprintf(os.Stderr, "Note: your default location is unchanged; could not look up %s: %v\n", zip, err)
+			return
+		}
 	}
+	saveDefaultZip(appConfig.ConfigFile(), saved, zip)
 }
 
 // selectReport parses and checks args, and returns the chosen report. The report name may
@@ -887,7 +879,7 @@ func main() {
 	applyDefaultFlag(&appConfig)
 	// Clearing needs nothing from the forecast, so it holds even when the run fails.
 	if clearDefault {
-		saveDefaultZip(appConfig.ConfigFile(), savedDefault)
+		saveDefaultZip(appConfig.ConfigFile(), savedDefault, "")
 	}
 
 	f, err := load(appConfig, resolveRequest(appConfig), t)
@@ -901,13 +893,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "Note: could not save the forecast cache: %v\n", err)
 		}
 	}
-	if defaultZip != "" {
-		if err := checkNewDefault(f.Call, lookupZip(appConfig)); err != nil {
-			fmt.Fprintf(os.Stderr, "Note: your default location is unchanged; could not look up %s: %v\n", defaultZip, err)
-		} else {
-			saveDefaultZip(appConfig.ConfigFile(), savedDefault)
-		}
-	}
+	saveNewDefault(appConfig, f.Call, savedDefault, defaultZip)
 	if alertStatus {
 		os.Exit(alertExitCode(m, f.stale()))
 	}
