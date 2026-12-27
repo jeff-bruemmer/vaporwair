@@ -76,8 +76,7 @@ func dailyFields(r *Renderer, day Day) []LabeledText {
 	if day.Point.Humidity > 0 {
 		add("Humidity", "%.0f%s", day.HumidityPct, percentUnit)
 	}
-	// NOAA's daily periods usually omit dewpoint (stored as 0). A converted Celsius
-	// reading is essentially never exactly 0F, so 0 here means missing.
+	// NOAA's daily periods usually omit dewpoint
 	if day.DewpointF != nil {
 		add("Dewpoint", "%.0f%s", *day.DewpointF, temperatureUnit)
 	}

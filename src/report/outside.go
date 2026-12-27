@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/jeff-bruemmer/vaporwair/src/comfort"
-	"github.com/jeff-bruemmer/vaporwair/src/sun"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
@@ -31,9 +30,7 @@ func outings(w weather.Forecast, hours []Hour, limits comfort.Limits) []Outing {
 		i := 0
 		for ; i < len(hours) && sameDate(hours[i].Start, date); i++ {
 			h := hours[i]
-			// Judge an hour by its middle, so one that is mostly light counts.
-			middle := h.Start.Add(30 * time.Minute)
-			if !limits.Daylight || !hasCoordinates(w) || sun.IsUp(w.Latitude, w.Longitude, middle) {
+			if !limits.Daylight || hourInDaylight(w, h.Start) {
 				usable = append(usable, h)
 				judged = append(judged, comfort.Hour{Start: h.Start, FeelsLikeF: h.FeelsLikeF, PrecipPct: h.PrecipPct, WindMph: h.WindMph})
 			}

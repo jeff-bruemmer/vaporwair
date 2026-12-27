@@ -558,3 +558,17 @@ func TestLoadAddsMissingAir(t *testing.T) {
 		})
 	}
 }
+
+// Only reports that show air quality, or advice based on it, wait for AirNow.
+func TestWantsAirByReport(t *testing.T) {
+	resetOptions(t)
+	config := storage.Config{AirNowAPIKey: "key"}
+	coords := geolocation.Coordinates{Zip: "05401"}
+	withAir := []string{"insights", "summary", "air", "clothing"}
+	for _, spec := range reports {
+		selected = spec
+		if got, want := wantsAir(config, coords), slices.Contains(withAir, spec.name); got != want {
+			t.Errorf("%s: wantsAir = %v, want %v", spec.name, got, want)
+		}
+	}
+}

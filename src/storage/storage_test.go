@@ -156,8 +156,8 @@ func TestFilePermissions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to stat forecast file: %v", err)
 	}
-	if perm := fileInfo.Mode().Perm(); perm != 0644 {
-		t.Errorf("Forecast file has unexpected permissions: got %#o, want 0644", perm)
+	if perm := fileInfo.Mode().Perm(); perm != 0600 {
+		t.Errorf("Forecast file has unexpected permissions: got %#o, want 0600", perm)
 	}
 }
 
@@ -218,7 +218,7 @@ func TestWriteFileAtomic(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "file.json")
 	for _, content := range []string{"first", "second"} {
-		if err := writeFileAtomic(path, []byte(content), 0644); err != nil {
+		if err := writeFileAtomic(path, []byte(content)); err != nil {
 			t.Fatal(err)
 		}
 		got, err := os.ReadFile(path)
@@ -447,5 +447,67 @@ func TestUpdateDefaultZipCodeKeepsFile(t *testing.T) {
 `
 	if string(got) != want {
 		t.Errorf("config = %s, want %s", got, want)
+	}
+}
+
+// A config link whose target is missing, such as one into an unmounted volume, is an
+// error that leaves the link alone, not a first run.
+func TestInitializeAppConfigDanglingLink(t *testing.T) {
+	home := sandboxHome(t)
+	noTerminal(t)
+	dir := filepath.Join(home, ".config", AppDirName)
+	if err := os.MkdirAll(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	link := filepath.Join(dir, ConfigFileName)
+	target := filepath.Join(home, "unmounted.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Skip("no symlinks:", err)
+	}
+	if _, err := InitializeAppConfig(); err == nil || !strings.Contains(err.Error(), "symlink") {
+		t.Errorf("error = %v, want one that names the symlink", err)
+	}
+	if got, err := os.Readlink(link); err != nil || got != target {
+		t.Errorf("link = %q, %v; want it unchanged", got, err)
+	}
+}
+
+// Names that differ only in case resolve the same way on every run.
+func TestPlacePrefersExactMatch(t *testing.T) {
+	c := Config{Places: map[string]string{"Home": "05401", "home": "10001"}}
+	for name, want := range map[string]string{"Home": "05401", "home": "10001", "HOME": "05401"} {
+		for range 50 {
+			if got, ok := c.Place(name); !ok || got != want {
+				t.Fatalf("Place(%q) = %q, %v; want %q", name, got, ok, want)
+			}
+		}
+	}
+}
+
+// The cache names the places looked up, so it is private even if it existed before.
+func TestCacheIsPrivate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Skipping Unix permission test on Windows")
+	}
+	home := sandboxHome(t)
+	noTerminal(t)
+	cacheDir := filepath.Join(home, ".cache", AppDirName)
+	if err := os.MkdirAll(cacheDir, 0755); err != nil {
+		t.Fatal(err)
+	}
+	a, err := InitializeAppConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	a = a.ForLocation("05401")
+	if err := SaveForecasts(a, geolocation.Coordinates{}, false, weather.Forecast{}, nil, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	for path, want := range map[string]os.FileMode{
+		cacheDir: 0700, a.CacheDir: 0700, a.CacheFile(SavedCallFileName): 0600,
+	} {
+		if info, err := os.Stat(path); err != nil || info.Mode().Perm() != want {
+			t.Errorf("%s: %v, %v; want mode %#o", path, info, err, want)
+		}
 	}
 }

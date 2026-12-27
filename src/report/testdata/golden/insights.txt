@@ -18,7 +18,7 @@ Air Quality:  155 AQI (PM2.5) - Unhealthy !
 == WHAT TO WAIR ================================================================
 Outfit:   Extreme cold gear, heavy insulation, thermal base layers
 Bring:    Winter hat or beanie, gloves or mittens, scarf, +1 more
-Tip:      Limit outdoor exposure in extreme cold
+Tip:      Unhealthy air (PM2.5) - limit prolonged outdoor exertion; consider a mask
 More:     vaporwair clothing
 
 == NEXT FEW HOURS ==============================================================

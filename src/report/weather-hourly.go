@@ -74,11 +74,7 @@ func hoursTable(r *Renderer, hours []Hour, detail bool) {
 			row = append([]string{cell}, row...)
 		}
 		if detail {
-			dewpoint := 0.0
-			if h.DewpointF != nil {
-				dewpoint = *h.DewpointF
-			}
-			row = append(row, fmt.Sprintf("%.0f", dewpoint))
+			row = append(row, optionalCell(h.DewpointF))
 		}
 		if showPrecip {
 			row = append(row, fmt.Sprintf("%.0f", h.PrecipPct))
@@ -88,7 +84,7 @@ func hoursTable(r *Renderer, hours []Hour, detail bool) {
 		}
 		row = append(row, fmt.Sprintf("%.0f %s", h.WindMph, h.WindDir))
 		if showGust {
-			row = append(row, gustCell(h.GustMph))
+			row = append(row, optionalCell(h.GustMph))
 		}
 		row = append(row, conditions)
 		rows = append(rows, row)
@@ -118,10 +114,10 @@ func anyGustHours(hours []Hour) bool {
 	return false
 }
 
-// gustCell formats a gust speed, or "-" for an hour or day without one.
-func gustCell(g *float64) string {
-	if g != nil {
-		return fmt.Sprintf("%.0f", *g)
+// optionalCell formats a value such as a gust speed, or "-" when it was not reported.
+func optionalCell(v *float64) string {
+	if v != nil {
+		return fmt.Sprintf("%.0f", *v)
 	}
 	return "-"
 }

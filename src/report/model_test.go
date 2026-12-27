@@ -14,7 +14,7 @@ import (
 func TestModelResolvesFactsOnce(t *testing.T) {
 	now := time.Now().Truncate(time.Hour)
 	w, a := fixtureForecast()
-	w.Hourly.Data[0].DewPoint = 0
+	w.Hourly.Data[0].DewPoint = nil
 	w.Hourly.Data[0].WindGust = 0
 	w.Hourly.Data[0].Temperature = 10.6
 	w.Hourly.Data[0].ApparentTemperature = -2.4
@@ -106,7 +106,7 @@ func TestModelOutfitWindowMatchesJSON(t *testing.T) {
 func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 	now := time.Now().Truncate(time.Hour)
 	w, a := fixtureForecast()
-	w.Hourly.Data[0].DewPoint = 0
+	w.Hourly.Data[0].DewPoint = nil
 	w.Hourly.Data[0].WindGust = 0
 	w.Hourly.Data[0].Temperature = 10.6
 	w.Hourly.Data[0].ApparentTemperature = -2.4
@@ -132,7 +132,7 @@ func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 		t.Fatalf("hourly report has no row for the current hour:\n%s", out)
 	}
 	fields := strings.Fields(row)
-	if len(fields) < 9 || fields[1] != "11" || fields[2] != "-2" || fields[3] != "0" || fields[8] != "-" {
+	if len(fields) < 9 || fields[1] != "11" || fields[2] != "-2" || fields[3] != "-" || fields[8] != "-" {
 		t.Errorf("hourly row = %q, want rounded 11/-2, no dewpoint, and no gust", row)
 	}
 }

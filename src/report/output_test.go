@@ -12,6 +12,8 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
+func ptr(v float64) *float64 { return &v }
+
 // fixtureForecast is a cold, windy, alert-bearing forecast that exercises every report path,
 // including sub-zero temperatures that "> 0" guards used to hide.
 func fixtureForecast() (weather.Forecast, []air.Forecast) {
@@ -29,7 +31,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 			Summary:             "Chance Light Snow",
 			Temperature:         float64(10 - i),
 			ApparentTemperature: float64(-2 - i),
-			DewPoint:            -5,
+			DewPoint:            ptr(-5),
 			PrecipProbability:   0.6,
 			PrecipType:          "snow",
 			Humidity:            0.8,
@@ -48,7 +50,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 			DetailedForecast:  "Snow likely. Cloudy, with a high near 12.",
 			TemperatureMax:    12,
 			TemperatureMin:    -5,
-			DewPoint:          -8,
+			DewPoint:          ptr(-8),
 			PrecipProbability: 0.6,
 			PrecipType:        "snow",
 			Humidity:          0.8,

@@ -39,19 +39,22 @@ type reportSpec struct {
 	name, desc string
 	run        func(*report.Renderer, report.Model)
 	data       func(report.Model) map[string]any
+	// air is whether the report shows air quality or advice based on it. The others
+	// never wait for AirNow.
+	air bool
 }
 
 // reports lists every report; the first is the default.
 var reports = []reportSpec{
-	{"insights", "Today's forecast, what to wear, and the next few hours", report.InsightsReport, report.InsightsData},
-	{"summary", "A few lines: now, high and low, outfit, air, and alerts", report.Summary, report.SummaryData},
-	{"hourly", "Hour by hour: the next 12 hours, or -hours or -day", report.WeatherHourly, report.HourlyData},
-	{"week", "One line per day for the next 7 days", report.WeatherWeek, report.DaysData},
-	{"daily", "Every NOAA field for each of the next 7 days", report.WeatherDaily, report.DaysData},
-	{"alerts", "Active weather alerts and warnings", report.WeatherAlertsReport, report.AlertsData},
-	{"air", "Air quality forecast by pollutant", report.AirQuality, report.AirData},
-	{"clothing", "What to wair, with the full outfit scale", report.ClothingReport, report.ClothingData},
-	{"outside", "Best time to be outside each day, within your comfort limits", report.OutsideReport, report.OutsideData},
+	{"insights", "Today's forecast, what to wear, and the next few hours", report.InsightsReport, report.InsightsData, true},
+	{"summary", "A few lines: now, high and low, outfit, air, and alerts", report.Summary, report.SummaryData, true},
+	{"hourly", "Hour by hour: the next 12 hours, or -hours or -day", report.WeatherHourly, report.HourlyData, false},
+	{"week", "One line per day for the next 7 days", report.WeatherWeek, report.DaysData, false},
+	{"daily", "Every NOAA field for each of the next 7 days", report.WeatherDaily, report.DaysData, false},
+	{"alerts", "Active weather alerts and warnings", report.WeatherAlertsReport, report.AlertsData, false},
+	{"air", "Air quality forecast by pollutant", report.AirQuality, report.AirData, true},
+	{"clothing", "What to wair, with the full outfit scale", report.ClothingReport, report.ClothingData, true},
+	{"outside", "Best time to be outside each day, within your comfort limits", report.OutsideReport, report.OutsideData, false},
 }
 
 // selected is the report this run prints.
@@ -407,9 +410,10 @@ func setupConfiguration() (storage.AppConfig, error) {
 	return appConfig, nil
 }
 
-// wantsAir reports whether air quality can be asked for: AirNow needs a key and a zip code.
+// wantsAir reports whether to ask for air quality: the selected report shows it, and there
+// is the key and zip code AirNow needs.
 func wantsAir(config storage.Config, coords geolocation.Coordinates) bool {
-	return config.AirNowAPIKey != "" && coords.Zip != ""
+	return selected.air && config.AirNowAPIKey != "" && coords.Zip != ""
 }
 
 // fetchAir retrieves the air quality forecast. It is nil when it was not fetched, which
@@ -538,8 +542,9 @@ func load(appConfig storage.AppConfig, req request, now time.Time) (loaded, erro
 	return loaded{}, err
 }
 
-// addMissingAir fetches the air forecast a fresh cache entry lacks, because AirNow failed
-// or there was no API key when it was saved. The entry keeps its age.
+// addMissingAir fetches the air forecast a fresh cache entry lacks, because AirNow failed,
+// there was no API key, or the report that saved it does not show air quality. The entry
+// keeps its age.
 func addMissingAir(f loaded, config storage.Config) loaded {
 	coords := f.Call.Coordinates
 	if f.Air != nil || !wantsAir(config, coords) {

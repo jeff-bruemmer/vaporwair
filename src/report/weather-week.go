@@ -39,7 +39,7 @@ func WeatherWeek(r *Renderer, m Model) {
 			fmt.Sprintf("%.0f %s", day.WindMph, day.WindDir),
 		}
 		if showGust {
-			row = append(row, gustCell(day.GustMph))
+			row = append(row, optionalCell(day.GustMph))
 		}
 		row = append(row, conditions)
 		rows = append(rows, row)

@@ -18,24 +18,24 @@ import (
 // DataPoint represents a weather data point for a specific time.
 // Fields are populated from NOAA National Weather Service API data.
 type DataPoint struct {
-	Time                float64 `json:"time"`
-	PeriodName          string  `json:"periodName"` // Human-readable period label: "This Afternoon", "Tonight", "Monday", etc.
-	Summary             string  `json:"summary"`
-	PrecipProbability   float64 `json:"precipProbability"`
-	PrecipType          string  `json:"precipType"`
-	Temperature         float64 `json:"temperature"`
-	TemperatureMin      float64 `json:"temperatureMin"`
-	TemperatureMax      float64 `json:"temperatureMax"`
-	TemperatureTrend    string  `json:"temperatureTrend"`    // "rising", "falling", "steady"
-	ApparentTemperature float64 `json:"apparentTemperature"` // Heat index or wind chill
-	DewPoint            float64 `json:"dewPoint"`
-	WindSpeed           float64 `json:"windSpeed"`
-	WindGust            float64 `json:"windGust"`
-	WindBearing         float64 `json:"windBearing"` // Degrees (0-360)
-	Humidity            float64 `json:"humidity"`    // 0.0 to 1.0
-	Pressure            float64 `json:"pressure"`    // Inches of mercury
-	Visibility          float64 `json:"visibility"`  // Miles
-	DetailedForecast    string  `json:"detailedForecast"`
+	Time                float64  `json:"time"`
+	PeriodName          string   `json:"periodName"` // Human-readable period label: "This Afternoon", "Tonight", "Monday", etc.
+	Summary             string   `json:"summary"`
+	PrecipProbability   float64  `json:"precipProbability"`
+	PrecipType          string   `json:"precipType"`
+	Temperature         float64  `json:"temperature"`
+	TemperatureMin      float64  `json:"temperatureMin"`
+	TemperatureMax      float64  `json:"temperatureMax"`
+	TemperatureTrend    string   `json:"temperatureTrend"`    // "rising", "falling", "steady"
+	ApparentTemperature float64  `json:"apparentTemperature"` // Heat index or wind chill
+	DewPoint            *float64 `json:"dewPoint,omitempty"`  // nil when not reported; 0F is a real reading
+	WindSpeed           float64  `json:"windSpeed"`
+	WindGust            float64  `json:"windGust"`
+	WindBearing         float64  `json:"windBearing"` // Degrees (0-360)
+	Humidity            float64  `json:"humidity"`    // 0.0 to 1.0
+	Pressure            float64  `json:"pressure"`    // Inches of mercury
+	Visibility          float64  `json:"visibility"`  // Miles
+	DetailedForecast    string   `json:"detailedForecast"`
 	// Night marks an overnight daily period (NOAA's isDaytime is false). It has no daytime high.
 	Night bool `json:"night,omitempty"`
 	// End is when a daily period is over, in Unix seconds, or 0 when unknown.
@@ -243,7 +243,15 @@ func calculateApparentTemperature(temp, humidity, windSpeed float64) float64 {
 func extractPrecipType(forecast string) string {
 	lowerForecast := strings.ToLower(forecast)
 
-	// Check for mixed precipitation first
+	// Ice is the most dangerous, so it is named even when the forecast also has snow
+	if strings.Contains(lowerForecast, "freezing rain") {
+		return "freezing rain"
+	}
+	if strings.Contains(lowerForecast, "freezing drizzle") {
+		return "freezing drizzle"
+	}
+
+	// Mixed precipitation comes before the types it contains
 	if strings.Contains(lowerForecast, "rain") && strings.Contains(lowerForecast, "snow") {
 		return "rain/snow"
 	}
@@ -251,13 +259,6 @@ func extractPrecipType(forecast string) string {
 		return "mix"
 	}
 
-	// Check specific types (most specific first)
-	if strings.Contains(lowerForecast, "freezing rain") {
-		return "freezing rain"
-	}
-	if strings.Contains(lowerForecast, "freezing drizzle") {
-		return "freezing drizzle"
-	}
 	if strings.Contains(lowerForecast, "sleet") || strings.Contains(lowerForecast, "ice pellets") || strings.Contains(lowerForecast, "hail") {
 		return "sleet"
 	}
@@ -387,9 +388,7 @@ func convertNOAAPeriodToDataPoint(period NOAAPeriod) DataPoint {
 	dp.WindBearing = parseWindDirection(period.WindDirection)
 
 	// NOAA reports dewpoint in Celsius
-	if period.Dewpoint.Value != nil {
-		dp.DewPoint = celsiusToFahrenheit(*period.Dewpoint.Value)
-	}
+	dp.DewPoint = convert(period.Dewpoint, celsiusToFahrenheit)
 	if period.RelativeHumidity.Value != nil {
 		dp.Humidity = *period.RelativeHumidity.Value / 100.0
 	}
@@ -504,9 +503,10 @@ func alertEnd(p NOAAAlertProperties) float64 {
 }
 
 // GetNOAAAlerts retrieves active weather alerts for coordinates. An error means the
-// alerts could not be checked, which callers must not report as no alerts.
+// alerts could not be checked, which callers must not report as no alerts. It asks for
+// actual alerts only, since NWS also sends test messages.
 func GetNOAAAlerts(c geolocation.Coordinates) ([]Alert, error) {
-	url := fmt.Sprintf("%s/alerts/active?point=%s,%s", NOAABaseURL, c.Latitude, c.Longitude)
+	url := fmt.Sprintf("%s/alerts/active?status=actual&point=%s,%s", NOAABaseURL, c.Latitude, c.Longitude)
 
 	resp, err := dialer.Get(url, noaaOptionalTimeout)
 	if err != nil {

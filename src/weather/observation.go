@@ -63,7 +63,9 @@ func recentReading(at float64, now time.Time) bool {
 // ones. What the station left out stays as forecast, and feels-like follows the result.
 func (o Observation) Over(hour DataPoint) DataPoint {
 	hour.Temperature = o.Temperature
-	replace(&hour.DewPoint, o.DewPoint)
+	if o.DewPoint != nil {
+		hour.DewPoint = o.DewPoint
+	}
 	replace(&hour.Humidity, o.Humidity)
 	if o.WindSpeed != nil {
 		// A measured wind without a gust means no gusts, not an unknown one.
