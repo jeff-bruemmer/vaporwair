@@ -1,10 +1,10 @@
 package report
 
 import (
+	"cmp"
 	"fmt"
 	"math"
 	"slices"
-	"sort"
 	"strings"
 	"time"
 
@@ -45,42 +45,54 @@ type Note struct {
 	Text     string
 }
 
-// airAdvice is the tip for each air category that needs one, from mildest to worst.
-// The format takes the pollutant.
-var airAdvice = []struct {
+// airTip is the advice for one EPA air category. The format takes the pollutant.
+type airTip struct {
 	category string
 	priority int
 	format   string
-}{
+}
+
+// airAdvice lists the EPA categories at which outdoor activity should be limited, from
+// mildest to worst.
+var airAdvice = []airTip{
 	{"Unhealthy for Sensitive Groups", notePrioritySafety, "Air unhealthy for sensitive groups (%s) - limit prolonged outdoor exertion"},
 	{"Unhealthy", notePriorityHazard, "Unhealthy air (%s) - limit prolonged outdoor exertion; consider a mask"},
 	{"Very Unhealthy", notePriorityHazard, "Very unhealthy air (%s) - avoid outdoor activity; wear an N95 outside"},
 	{"Hazardous", notePriorityHazard, "Hazardous air (%s) - stay indoors; wear an N95 for any outdoor exposure"},
 }
 
+// airSeverity is the category's index in airAdvice, or -1 when it needs no advice.
+func airSeverity(category string) int {
+	return slices.IndexFunc(airAdvice, func(tip airTip) bool { return tip.category == category })
+}
+
 // airNote returns the tip for the worst air category forecast for now's date, or false
 // when none needs one. It goes by category because AirNow can publish that before the
 // number. Among pollutants in the same category, it names the one with the highest AQI.
 func airNote(a []air.Forecast, now time.Time) (Note, bool) {
-	worst, aqi, pollutant := -1, 0, ""
-	for _, f := range airOn(a, now) {
-		for level, advice := range airAdvice {
-			if f.Category.Name == advice.category && (level > worst || level == worst && f.AQI > aqi) {
-				worst, aqi, pollutant = level, f.AQI, f.ParameterName
-			}
-		}
-	}
-	if worst < 0 {
+	today := airOn(a, now)
+	if len(today) == 0 {
 		return Note{}, false
 	}
-	return Note{airAdvice[worst].priority, fmt.Sprintf(airAdvice[worst].format, pollutant)}, true
+	worst := slices.MaxFunc(today, func(x, y air.Forecast) int {
+		return cmp.Or(
+			cmp.Compare(airSeverity(x.Category.Name), airSeverity(y.Category.Name)),
+			cmp.Compare(x.AQI, y.AQI),
+		)
+	})
+	severity := airSeverity(worst.Category.Name)
+	if severity < 0 {
+		return Note{}, false
+	}
+	tip := airAdvice[severity]
+	return Note{tip.priority, fmt.Sprintf(tip.format, worst.ParameterName)}, true
 }
 
 // anyDaylight reports whether the sun is up in some hour. With no hours to check it is
 // true, so sun advice is kept rather than lost.
-func anyDaylight(f weather.Forecast, hours []weather.DataPoint, loc *time.Location) bool {
+func anyDaylight(fm Formatter, f weather.Forecast, hours []weather.DataPoint) bool {
 	return len(hours) == 0 || slices.ContainsFunc(hours, func(h weather.DataPoint) bool {
-		return hourInDaylight(f, time.Unix(int64(h.Time), 0).In(loc))
+		return hourInDaylight(f, fm.Time(h.Time))
 	})
 }
 
@@ -131,7 +143,7 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 		addNote(notePrioritySafety, "Limit outdoor exposure in extreme cold")
 	}
 
-	if hot >= 75 && anyDaylight(f, hours, win.now.Location()) {
+	if hot >= 75 && anyDaylight(fm, f, hours) {
 		rec.Accessories = append(rec.Accessories, "Sunglasses", "Sun hat or cap")
 		addNote(notePriorityComfort, "Apply sunscreen (SPF 30+)")
 	}
@@ -179,7 +191,7 @@ func clothingRecommendation(fm Formatter, win *Window, f weather.Forecast, a []a
 		rec.Notes = append(rec.Notes, note)
 	}
 
-	sort.SliceStable(rec.Notes, func(i, j int) bool { return rec.Notes[i].Priority < rec.Notes[j].Priority })
+	slices.SortStableFunc(rec.Notes, func(x, y Note) int { return cmp.Compare(x.Priority, y.Priority) })
 	return rec
 }
 

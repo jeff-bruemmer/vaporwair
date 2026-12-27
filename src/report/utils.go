@@ -169,18 +169,10 @@ func alertHeadlineWithWindow(a Alert, now time.Time) string {
 	return headline
 }
 
-// aqiConcern lists the EPA categories at which outdoor activity should be limited.
-var aqiConcern = map[string]bool{
-	"Unhealthy for Sensitive Groups": true,
-	"Unhealthy":                      true,
-	"Very Unhealthy":                 true,
-	"Hazardous":                      true,
-}
-
 // AQICategory returns the EPA category name, with a trailing " !" when it is
 // "Unhealthy for Sensitive Groups" or worse, so severity reads without color.
 func AQICategory(name string) string {
-	if aqiConcern[name] {
+	if airSeverity(name) >= 0 {
 		return name + " !"
 	}
 	return name

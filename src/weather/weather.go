@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -239,36 +240,37 @@ func calculateApparentTemperature(temp, humidity, windSpeed float64) float64 {
 	return temp
 }
 
-// extractPrecipType determines precipitation type from forecast description.
+// precipTypes maps words in a forecast to a precipitation type. The first row whose words
+// all appear wins, so order is priority: ice is the most dangerous and is named even when
+// the forecast also has snow, and mixtures come before the types they contain.
+var precipTypes = []struct {
+	words []string
+	kind  string
+}{
+	{[]string{"freezing rain"}, "freezing rain"},
+	{[]string{"freezing drizzle"}, "freezing drizzle"},
+	{[]string{"rain", "snow"}, "rain/snow"},
+	{[]string{"wintry mix"}, "mix"},
+	{[]string{"sleet"}, "sleet"},
+	{[]string{"ice pellets"}, "sleet"},
+	{[]string{"hail"}, "sleet"},
+	{[]string{"snow"}, "snow"},
+	{[]string{"flurries"}, "snow"},
+	{[]string{"rain"}, "rain"},
+	{[]string{"showers"}, "rain"},
+	{[]string{"drizzle"}, "rain"},
+}
+
+// extractPrecipType determines precipitation type from forecast description, or "" when
+// it names none.
 func extractPrecipType(forecast string) string {
 	lowerForecast := strings.ToLower(forecast)
-
-	// Ice is the most dangerous, so it is named even when the forecast also has snow
-	if strings.Contains(lowerForecast, "freezing rain") {
-		return "freezing rain"
+	missing := func(word string) bool { return !strings.Contains(lowerForecast, word) }
+	for _, p := range precipTypes {
+		if !slices.ContainsFunc(p.words, missing) {
+			return p.kind
+		}
 	}
-	if strings.Contains(lowerForecast, "freezing drizzle") {
-		return "freezing drizzle"
-	}
-
-	// Mixed precipitation comes before the types it contains
-	if strings.Contains(lowerForecast, "rain") && strings.Contains(lowerForecast, "snow") {
-		return "rain/snow"
-	}
-	if strings.Contains(lowerForecast, "wintry mix") {
-		return "mix"
-	}
-
-	if strings.Contains(lowerForecast, "sleet") || strings.Contains(lowerForecast, "ice pellets") || strings.Contains(lowerForecast, "hail") {
-		return "sleet"
-	}
-	if strings.Contains(lowerForecast, "snow") || strings.Contains(lowerForecast, "flurries") {
-		return "snow"
-	}
-	if strings.Contains(lowerForecast, "rain") || strings.Contains(lowerForecast, "showers") || strings.Contains(lowerForecast, "drizzle") {
-		return "rain"
-	}
-
 	return ""
 }
 

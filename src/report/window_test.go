@@ -7,13 +7,15 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
-// hourlyForecast returns hours starting at the given time, one per hour.
+// hourlyForecast returns hours starting at the given time, one per hour, that feel like
+// their temperature.
 func hourlyForecast(start time.Time, temps ...float64) weather.Forecast {
 	var w weather.Forecast
 	for i, temp := range temps {
 		w.Hourly.Data = append(w.Hourly.Data, weather.DataPoint{
-			Time:        float64(start.Add(time.Duration(i) * time.Hour).Unix()),
-			Temperature: temp,
+			Time:                float64(start.Add(time.Duration(i) * time.Hour).Unix()),
+			Temperature:         temp,
+			ApparentTemperature: temp,
 		})
 	}
 	return w

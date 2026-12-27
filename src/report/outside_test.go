@@ -12,9 +12,6 @@ func TestOutside(t *testing.T) {
 	loc := time.FixedZone("EDT", -4*60*60)
 	now := time.Date(2026, time.October, 6, 21, 0, 0, 0, loc)
 	w := longForecast(now, 48) // 60F, calm and dry
-	for i := range w.Hourly.Data {
-		w.Hourly.Data[i].ApparentTemperature = 60
-	}
 	w.Latitude, w.Longitude = 44.4759, -73.2121
 	limits := comfort.Defaults()
 	build := func() Model { return BuildWith(w, nil, testFormatter(now), Settings{Comfort: limits}) }

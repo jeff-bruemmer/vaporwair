@@ -34,8 +34,7 @@ func TestAirNoteRank(t *testing.T) {
 			{DateForecast: now.Format(airDateLayout), ParameterName: pollutant, AQI: tt.aqi, Category: air.Category{Name: tt.category}},
 		}
 		w := hourlyForecast(now, tt.feelsLike)
-		w.Hourly.Data[0].ApparentTemperature = tt.feelsLike
-		rec := GetClothingRecommendation(testRenderer(nil, now).Formatter, w, a)
+		rec := GetClothingRecommendation(testFormatter(now), w, a)
 		notes := noteTexts(rec)
 		if len(notes) == 0 || !strings.HasPrefix(notes[0], tt.wantFirst) {
 			t.Errorf("%s at %.0fF: tips = %q, want %q first", tt.category, tt.feelsLike, notes, tt.wantFirst)
@@ -45,10 +44,7 @@ func TestAirNoteRank(t *testing.T) {
 
 // Sun gear is for hours when the sun is up. An unknown place keeps the advice.
 func TestSunAdviceNeedsDaylight(t *testing.T) {
-	phoenix, err := time.LoadLocation("America/Phoenix")
-	if err != nil {
-		t.Skip("no tz database:", err)
-	}
+	phoenix := time.FixedZone("MST", -7*60*60)
 	const lat, lon = 33.45, -112.07
 	tests := []struct {
 		name     string
@@ -63,11 +59,8 @@ func TestSunAdviceNeedsDaylight(t *testing.T) {
 	for _, tt := range tests {
 		now := time.Date(2026, time.July, 10, tt.hour, 0, 0, 0, phoenix)
 		w := hourlyForecast(now, 95, 94, 93)
-		for i := range w.Hourly.Data {
-			w.Hourly.Data[i].ApparentTemperature = w.Hourly.Data[i].Temperature
-		}
 		w.Latitude, w.Longitude = tt.lat, tt.lon
-		rec := GetClothingRecommendation(testRenderer(nil, now).Formatter, w, nil)
+		rec := GetClothingRecommendation(testFormatter(now), w, nil)
 		gear := slices.Contains(rec.Accessories, "Sunglasses")
 		tip := slices.ContainsFunc(noteTexts(rec), func(s string) bool { return strings.Contains(s, "sunscreen") })
 		if gear != tt.want || tip != tt.want {
@@ -78,7 +71,7 @@ func TestSunAdviceNeedsDaylight(t *testing.T) {
 
 // A dewpoint of 0F shows as a reading, and a missing one does not.
 func TestZeroDewpointShown(t *testing.T) {
-	fm := testRenderer(nil, at(12, 0)).Formatter
+	fm := testFormatter(at(12, 0))
 	if got := newHour(fm, weather.DataPoint{DewPoint: ptr(0)}).DewpointF; got == nil || *got != 0 {
 		t.Errorf("0F dewpoint = %v, want 0", got)
 	}
