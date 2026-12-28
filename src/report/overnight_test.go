@@ -85,9 +85,6 @@ func TestHeatWarningCountsHumidity(t *testing.T) {
 func TestOutfitUsesObservation(t *testing.T) {
 	now := at(12, 10)
 	w := hourlyForecast(at(12, 0), 38, 45, 50)
-	for i := range w.Hourly.Data {
-		w.Hourly.Data[i].ApparentTemperature = w.Hourly.Data[i].Temperature
-	}
 	w.Observed = &weather.Observation{Station: "KBTV", Time: float64(now.Unix()), Temperature: 28}
 	m := Build(w, nil, testFormatter(now))
 	if m.OutfitLowF != 28 || m.Outfit.Outfit != OutfitDescWinter {

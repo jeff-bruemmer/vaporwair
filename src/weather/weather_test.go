@@ -207,6 +207,9 @@ func fakeNOAA(t *testing.T, fail string) {
 		case "/gridpoints/BTV/1,2/forecast/hourly":
 			body = getSampleNOAAHourlyForecast()
 		case "/alerts/active":
+			if got := r.URL.Query().Get("status"); got != "actual" {
+				t.Errorf("alerts request has status %q, want actual alerts only", got)
+			}
 			body = NOAAAlertResponse{Features: []NOAAAlertFeature{{Properties: NOAAAlertProperties{
 				Event:       "Frost Advisory",
 				Description: "* WHAT...Frost.",
@@ -441,8 +444,8 @@ func TestConvertNOAAPeriodToDataPoint(t *testing.T) {
 	}
 
 	expectedDewpoint := celsiusToFahrenheit(15.0)
-	if dp.DewPoint != expectedDewpoint {
-		t.Errorf("Expected dewpoint %f, got %f", expectedDewpoint, dp.DewPoint)
+	if dp.DewPoint == nil || *dp.DewPoint != expectedDewpoint {
+		t.Errorf("Expected dewpoint %f, got %v", expectedDewpoint, dp.DewPoint)
 	}
 
 	if dp.Humidity != 0.75 {
@@ -537,8 +540,8 @@ func TestNullValueHandling(t *testing.T) {
 		t.Errorf("Expected precip probability 0 for nil value, got %f", dp.PrecipProbability)
 	}
 
-	if dp.DewPoint != 0 {
-		t.Errorf("Expected dewpoint 0 for nil value, got %f", dp.DewPoint)
+	if dp.DewPoint != nil {
+		t.Errorf("Expected no dewpoint for nil value, got %f", *dp.DewPoint)
 	}
 
 	if dp.Humidity != 0 {
@@ -649,6 +652,9 @@ func TestPrecipitationTypeExtraction(t *testing.T) {
 		{"Wintry Mix", "mix"},
 		{"Sleet", "sleet"},
 		{"Freezing Rain", "freezing rain"},
+		{"Freezing Rain then Snow", "freezing rain"},
+		{"Snow And Freezing Rain", "freezing rain"},
+		{"Freezing Drizzle And Snow", "freezing drizzle"},
 		{"Sunny", ""},
 		{"Partly Cloudy", ""},
 		{"Cloudy", ""},
@@ -968,5 +974,14 @@ func TestDayKeepsItsNight(t *testing.T) {
 	}
 	if day.End != unixSeconds(periods[0].EndTime) {
 		t.Errorf("end = %v, want the period's end", day.End)
+	}
+}
+
+// 0F is a real dewpoint, not a missing one.
+func TestZeroDewpointIsReported(t *testing.T) {
+	zeroF := -17.77777777777778 // as NOAA gives a whole 0F
+	dp := convertNOAAPeriodToDataPoint(NOAAPeriod{Dewpoint: NOAAValue{Value: &zeroF}})
+	if dp.DewPoint == nil || *dp.DewPoint != 0 {
+		t.Errorf("dewpoint = %v, want 0", dp.DewPoint)
 	}
 }

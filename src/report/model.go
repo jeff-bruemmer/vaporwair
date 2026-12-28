@@ -252,13 +252,20 @@ func daylightOn(w weather.Forecast, date time.Time) *Daylight {
 	return &Daylight{Rise: rise, Set: set}
 }
 
+// hourInDaylight reports whether the hour from start is light at the forecast's
+// coordinates. An hour is judged by its middle, so one that is mostly light counts. When
+// the place is unknown it is true.
+func hourInDaylight(w weather.Forecast, start time.Time) bool {
+	return !hasCoordinates(w) || sun.IsUp(w.Latitude, w.Longitude, start.Add(30*time.Minute))
+}
+
 func newHour(f Formatter, p weather.DataPoint) Hour {
 	return Hour{
 		Point:       p,
 		Start:       f.Time(p.Time),
 		TempF:       f.Round(p.Temperature),
 		FeelsLikeF:  f.Round(p.ApparentTemperature),
-		DewpointF:   reported(p.DewPoint, 0),
+		DewpointF:   rounded(p.DewPoint, 0),
 		PrecipPct:   f.Round(f.ToPercent(p.PrecipProbability)),
 		HumidityPct: f.Round(f.ToPercent(p.Humidity)),
 		WindMph:     f.Round(p.WindSpeed),
@@ -278,13 +285,12 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 		WindMph:      f.Round(p.WindSpeed),
 		GustMph:      reported(p.WindGust, 0),
 		WindDir:      DegreesToCardinal(p.WindBearing),
-		DewpointF:    reported(p.DewPoint, 0),
+		DewpointF:    rounded(p.DewPoint, 0),
 		PressureInHg: reported(p.Pressure, 2),
 		VisibilityMi: reported(p.Visibility, 1),
 	}
 	if high, ok := p.DayHigh(); ok {
-		rounded := f.Round(high)
-		d.High = &rounded
+		d.High = rounded(&high, 0)
 	}
 	if p.Overnight != nil {
 		night := newDay(f, *p.Overnight)
@@ -293,12 +299,20 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 	return d
 }
 
-// reported returns v rounded to places decimals, or nil for 0, which NOAA's data
-// uses for "not reported".
+// reported returns v rounded to places decimals, or nil for 0, which stands for "not
+// reported" in fields where 0 is not a useful reading.
 func reported(v float64, places int) *float64 {
 	if v == 0 {
 		return nil
 	}
-	r := round(v, places)
+	return rounded(&v, places)
+}
+
+// rounded returns v rounded to places decimals, keeping nil.
+func rounded(v *float64, places int) *float64 {
+	if v == nil {
+		return nil
+	}
+	r := round(*v, places)
 	return &r
 }

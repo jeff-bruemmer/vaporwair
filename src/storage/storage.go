@@ -13,6 +13,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -32,6 +33,13 @@ const (
 	legacyDirName = ".vaporwair"
 )
 
+// Everything vaporwair writes is readable only by its owner: the config holds an API key,
+// and the cache shows which places were looked up and when.
+const (
+	dirPerm  os.FileMode = 0700
+	filePerm os.FileMode = 0600
+)
+
 // Config stores API keys and settings (NOAA doesn't require an API key).
 type Config struct {
 	AirNowAPIKey   string `json:"airnowapikey"`
@@ -42,11 +50,15 @@ type Config struct {
 	Comfort comfort.Limits `json:"comfort"`
 }
 
-// Place returns the zip code saved under name, ignoring case.
+// Place returns the zip code saved under name: an exact match, else the first name in
+// sorted order that matches ignoring case, so the answer is the same on every run.
 func (c Config) Place(name string) (string, bool) {
-	for place, zip := range c.Places {
+	if zip, ok := c.Places[name]; ok {
+		return zip, true
+	}
+	for _, place := range slices.Sorted(maps.Keys(c.Places)) {
 		if strings.EqualFold(place, name) {
-			return zip, true
+			return c.Places[place], true
 		}
 	}
 	return "", false
@@ -138,7 +150,6 @@ func Capture(prompt string) string {
 }
 
 // CreateConfig writes a new config file at path holding the AirNow API key.
-// The file is 0600 because it holds the key.
 func CreateConfig(path, anak string) error {
 	return saveConfig(path, Config{AirNowAPIKey: anak, Comfort: comfort.Defaults()})
 }
@@ -152,7 +163,7 @@ func saveConfig(path string, config any) error {
 	if err := enc.Encode(config); err != nil {
 		return fmt.Errorf("error marshalling config: %w", err)
 	}
-	return writeFileAtomic(path, b.Bytes(), 0600)
+	return writeFileAtomic(path, b.Bytes())
 }
 
 // loadJSON reads a cached file. A missing or unreadable cache is an error for the caller
@@ -208,14 +219,19 @@ func InitializeAppConfig() (AppConfig, error) {
 	if appConfig.CacheDir, err = CacheDir(); err != nil {
 		return appConfig, err
 	}
-	// The config directory is private: the config file holds the API key.
-	if err := os.MkdirAll(appConfig.ConfigDir, 0700); err != nil {
+	if err := os.MkdirAll(appConfig.ConfigDir, dirPerm); err != nil {
 		return appConfig, fmt.Errorf("creating config directory: %w", err)
 	}
-	removeCacheFiles(appConfig.CacheDir) // left by versions that cached one location
+	// Location directories are named by zip code, so an existing cache is made private too.
+	os.Chmod(appConfig.CacheDir, dirPerm) // fails, harmlessly, when there is no cache yet
+	removeCacheFiles(appConfig.CacheDir)  // left by versions that cached one location
 
 	configFile := appConfig.ConfigFile()
 	if _, err := os.Stat(configFile); os.IsNotExist(err) {
+		// A dangling symlink is a config that is out of reach, not a first run.
+		if _, err := linkTarget(configFile); err != nil {
+			return appConfig, err
+		}
 		moved, err := migrateLegacyConfig(configFile)
 		if err != nil {
 			return appConfig, err
@@ -245,7 +261,7 @@ func migrateLegacyConfig(configFile string) (bool, error) {
 	if err != nil {
 		return false, nil // nothing to move
 	}
-	if err := writeFileAtomic(configFile, data, 0600); err != nil {
+	if err := writeFileAtomic(configFile, data); err != nil {
 		return false, fmt.Errorf("moving config from %s: %w", Tilde(legacy), err)
 	}
 	os.Remove(filepath.Join(legacy, ConfigFileName))
@@ -297,44 +313,58 @@ func UpdateDefaultZipCode(path string, zipCode string) error {
 // fails or is interrupted midway leaves no cache, rather than one that pairs a location
 // with another place's forecast.
 func SaveForecasts(a AppConfig, c geolocation.Coordinates, byIP bool, wf weather.Forecast, af []air.Forecast, callTime time.Time) error {
-	if err := os.MkdirAll(a.CacheDir, 0755); err != nil {
+	if err := os.MkdirAll(a.CacheDir, dirPerm); err != nil {
 		return err
 	}
 	callFile := a.CacheFile(SavedCallFileName)
 	if err := os.Remove(callFile); err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if err := saveJSON(a.CacheFile(SavedWeatherFileName), wf, 0644); err != nil {
+	if err := saveJSON(a.CacheFile(SavedWeatherFileName), wf); err != nil {
 		return err
 	}
-	if err := saveJSON(a.CacheFile(SavedAirFileName), af, 0644); err != nil {
+	if err := saveJSON(a.CacheFile(SavedAirFileName), af); err != nil {
 		return err
 	}
 	return SaveCall(callFile, APICallInfo{Time: callTime, Coordinates: c, ByIP: byIP})
 }
 
 // SaveCall saves info for future calls.
-// Call info is public data (coordinates, timestamp), so 0644 is acceptable.
 func SaveCall(path string, info APICallInfo) error {
-	return saveJSON(path, info, 0644)
+	return saveJSON(path, info)
 }
 
 // saveJSON marshals data to JSON and saves it to a file.
-func saveJSON(path string, data any, perm os.FileMode) error {
+func saveJSON(path string, data any) error {
 	content, err := json.Marshal(data)
 	if err != nil {
 		return fmt.Errorf("error marshalling data: %w", err)
 	}
-	return writeFileAtomic(path, content, perm)
+	return writeFileAtomic(path, content)
+}
+
+// linkTarget returns the file that path stands for: its target when it is a symlink, else
+// path itself. A symlink that leads nowhere is an error, since writing to path would
+// replace the link.
+func linkTarget(path string) (string, error) {
+	target, err := filepath.EvalSymlinks(path)
+	if err == nil {
+		return target, nil
+	}
+	if info, statErr := os.Lstat(path); statErr == nil && info.Mode()&os.ModeSymlink != 0 {
+		return "", fmt.Errorf("%s is a symlink that leads nowhere: %w", Tilde(path), err)
+	}
+	return path, nil
 }
 
 // writeFileAtomic replaces path with data in one step: it writes a temp file beside path
 // and renames it into place, so an interrupted write never leaves a truncated file and
 // another vaporwair reading at the same time sees the old file or the new one. A symlink
 // at path is followed, so a config kept in a dotfiles repo stays linked.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	if target, err := filepath.EvalSymlinks(path); err == nil {
-		path = target
+func writeFileAtomic(path string, data []byte) error {
+	path, err := linkTarget(path)
+	if err != nil {
+		return err
 	}
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
 	if err != nil {
@@ -345,7 +375,7 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
 		tmp.Close()
 		return err
 	}
-	if err := tmp.Chmod(perm); err != nil {
+	if err := tmp.Chmod(filePerm); err != nil {
 		tmp.Close()
 		return err
 	}

@@ -419,7 +419,7 @@ The objects are the same in every report. Key names carry their units, times are
 ### Files and environment
 
 - `~/.config/vaporwair/config.json`: your AirNow API key, default zip code, saved places, and comfort limits, readable only by you. `$XDG_CONFIG_HOME` moves it.
-- `~/.cache/vaporwair/`: cached forecasts. `$XDG_CACHE_HOME` moves it, and deleting it is always safe.
+- `~/.cache/vaporwair/`: cached forecasts, readable only by you. `$XDG_CACHE_HOME` moves it, and deleting it is always safe.
 - `NO_COLOR`: turns off bold section titles.
 - `COLUMNS`: the report width when output is piped (at most 80).
 - `HTTPS_PROXY`, `NO_PROXY`: route requests through a proxy.
@@ -433,7 +433,7 @@ Vaporwair finds your location (see [Location](#location)), calls the NOAA Nation
 | Service | When | What it receives |
 | --- | --- | --- |
 | api.weather.gov (NOAA) | Every fetch | Your location's coordinates |
-| www.airnowapi.org (EPA AirNow) | Every fetch, with an API key | Your zip code and API key |
+| www.airnowapi.org (EPA AirNow) | Fetches for insights, summary, air, and clothing, with an API key | Your zip code and API key |
 | ipwho.is | Only for IP-based location | Your IP address |
 | api.zippopotam.us | The first time you ask for a zip code | The zip code |
 
@@ -445,7 +445,7 @@ Vaporwair sends nothing else, and collects no analytics.
 
 2. When the cache is expired or missing, Vaporwair:
    - Determines your coordinates, reusing the ones saved for your zip code when it has them
-   - Asks NOAA for the forecast grid point, then fetches the daily forecast, hourly forecast, alerts, and current observations concurrently, alongside AirNow
+   - Asks NOAA for the forecast grid point, then fetches the daily forecast, hourly forecast, alerts, and current observations concurrently, alongside AirNow for reports that show air quality
    - Gives each request up to 10 seconds, and the weather forecast 30 seconds in all
    - Shows the forecast even when the alerts request fails, with a note that alerts could not be checked
    - Displays results once all data is retrieved

@@ -25,21 +25,17 @@ func WeatherWeek(r *Renderer, m Model) {
 		if dayLabel == "" {
 			dayLabel = day.Start.Format("Mon")
 		}
-		// A night period has no daytime high; NOAA's value is just the warmest hour left.
-		high := "-"
-		if day.High != nil {
-			high = fmt.Sprintf("%.0f", *day.High)
-		}
 		precip, conditions := weekOutlook(day)
 		row := []string{
 			dayLabel,
 			fmt.Sprintf("%.0f", day.Low),
-			high,
+			// A night period has no daytime high; NOAA's value is just the warmest hour left.
+			optionalCell(day.High),
 			fmt.Sprintf("%.0f", precip),
 			fmt.Sprintf("%.0f %s", day.WindMph, day.WindDir),
 		}
 		if showGust {
-			row = append(row, gustCell(day.GustMph))
+			row = append(row, optionalCell(day.GustMph))
 		}
 		row = append(row, conditions)
 		rows = append(rows, row)

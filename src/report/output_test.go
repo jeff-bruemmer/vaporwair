@@ -12,6 +12,18 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 )
 
+func ptr(v float64) *float64 { return &v }
+
+// airRow is one AirNow forecast: a pollutant's air quality on date.
+func airRow(date time.Time, pollutant string, aqi int, category string) air.Forecast {
+	return air.Forecast{
+		DateForecast:  date.Format(airDateLayout),
+		ParameterName: pollutant,
+		AQI:           aqi,
+		Category:      air.Category{Name: category},
+	}
+}
+
 // fixtureForecast is a cold, windy, alert-bearing forecast that exercises every report path,
 // including sub-zero temperatures that "> 0" guards used to hide.
 func fixtureForecast() (weather.Forecast, []air.Forecast) {
@@ -29,7 +41,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 			Summary:             "Chance Light Snow",
 			Temperature:         float64(10 - i),
 			ApparentTemperature: float64(-2 - i),
-			DewPoint:            -5,
+			DewPoint:            ptr(-5),
 			PrecipProbability:   0.6,
 			PrecipType:          "snow",
 			Humidity:            0.8,
@@ -48,7 +60,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 			DetailedForecast:  "Snow likely. Cloudy, with a high near 12.",
 			TemperatureMax:    12,
 			TemperatureMin:    -5,
-			DewPoint:          -8,
+			DewPoint:          ptr(-8),
 			PrecipProbability: 0.6,
 			PrecipType:        "snow",
 			Humidity:          0.8,
@@ -288,11 +300,8 @@ func TestNextHoursMatchesHourlyColumns(t *testing.T) {
 // Each day's pollutants are sorted, so rows line up from day to day.
 func TestAirPollutantsSorted(t *testing.T) {
 	w, _ := fixtureForecast()
-	today := time.Now().Format(airDateLayout)
-	a := []air.Forecast{
-		{DateForecast: today, ParameterName: "PM2.5", AQI: 25, Category: air.Category{Name: "Good"}},
-		{DateForecast: today, ParameterName: "OZONE", AQI: 30, Category: air.Category{Name: "Good"}},
-	}
+	today := time.Now()
+	a := []air.Forecast{airRow(today, "PM2.5", 25, "Good"), airRow(today, "OZONE", 30, "Good")}
 	out := capture(t, func(r *Renderer) { AirQuality(r, Build(w, a, r.Formatter)) })
 	if strings.Index(out, "OZONE") > strings.Index(out, "PM2.5") {
 		t.Errorf("pollutants not sorted:\n%s", out)

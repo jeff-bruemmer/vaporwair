@@ -31,7 +31,7 @@ func TestObservationOverForecast(t *testing.T) {
 		}
 	}
 	near("temperature", got.Temperature, 37.94)
-	near("dewpoint", got.DewPoint, 12.92)
+	near("dewpoint", *got.DewPoint, 12.92)
 	near("humidity", got.Humidity, 0.35)
 	near("wind", got.WindSpeed, 5.82)
 	near("gust", got.WindGust, 0)

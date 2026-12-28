@@ -20,8 +20,8 @@ Bring:
   - Scarf
   - Face covering or balaclava
 Tips:
-  - Limit outdoor exposure in extreme cold
   - Unhealthy air (PM2.5) - limit prolonged outdoor exertion; consider a mask
+  - Limit outdoor exposure in extreme cold
   - Very windy, up to 30 mph - secure loose items
   - Dress in layers - feels like -13F at 18:00, up to 10F
 
