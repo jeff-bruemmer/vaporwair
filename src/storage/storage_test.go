@@ -455,7 +455,10 @@ func TestUpdateDefaultZipCodeKeepsFile(t *testing.T) {
 func TestInitializeAppConfigDanglingLink(t *testing.T) {
 	home := sandboxHome(t)
 	noTerminal(t)
-	dir := filepath.Join(home, ".config", AppDirName)
+	dir, err := ConfigDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -489,9 +492,12 @@ func TestCacheIsPrivate(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("Skipping Unix permission test on Windows")
 	}
-	home := sandboxHome(t)
+	sandboxHome(t)
 	noTerminal(t)
-	cacheDir := filepath.Join(home, ".cache", AppDirName)
+	cacheDir, err := CacheDir()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.MkdirAll(cacheDir, 0755); err != nil {
 		t.Fatal(err)
 	}

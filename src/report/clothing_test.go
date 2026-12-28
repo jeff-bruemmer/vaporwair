@@ -13,7 +13,6 @@ import (
 // Air that is unhealthy for everyone outranks routine heat and cold advice, and is known
 // from the category before AirNow publishes a number.
 func TestAirNoteRank(t *testing.T) {
-	const pollutant = "PM2.5"
 	now := at(12, 0)
 	tests := []struct {
 		category  string
@@ -29,10 +28,7 @@ func TestAirNoteRank(t *testing.T) {
 		{"Good", 30, 88, "Stay hydrated"},
 	}
 	for _, tt := range tests {
-		a := []air.Forecast{
-			{DateForecast: now.Format(airDateLayout), ParameterName: "O3", AQI: 40, Category: air.Category{Name: "Good"}},
-			{DateForecast: now.Format(airDateLayout), ParameterName: pollutant, AQI: tt.aqi, Category: air.Category{Name: tt.category}},
-		}
+		a := []air.Forecast{airRow(now, "O3", 40, "Good"), airRow(now, "PM2.5", tt.aqi, tt.category)}
 		w := hourlyForecast(now, tt.feelsLike)
 		rec := GetClothingRecommendation(testFormatter(now), w, a)
 		notes := noteTexts(rec)

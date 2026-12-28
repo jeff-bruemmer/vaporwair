@@ -141,8 +141,7 @@ func TestTextAndJSONAgreeOnHourFacts(t *testing.T) {
 func TestAirQualityIsForToday(t *testing.T) {
 	now := time.Date(2026, time.October, 6, 9, 0, 0, 0, time.UTC)
 	row := func(days int, pollutant string, aqi int, category string) air.Forecast {
-		date := now.AddDate(0, 0, days).Format(airDateLayout)
-		return air.Forecast{DateForecast: date, ParameterName: pollutant, AQI: aqi, Category: air.Category{Name: category}}
+		return airRow(now.AddDate(0, 0, days), pollutant, aqi, category)
 	}
 	tests := []struct {
 		name       string

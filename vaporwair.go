@@ -394,7 +394,7 @@ func setupConfiguration() (storage.AppConfig, error) {
 	}
 
 	// Explain a missing AirNow key once, at setup. Later runs get a one-line note
-	// only on reports that show air quality.
+	// only on reports with an air quality line to fill; insights and clothing leave air out.
 	if appConfig.Config.AirNowAPIKey == "" {
 		configFile := storage.Tilde(appConfig.ConfigFile())
 		if appConfig.FirstRun {
