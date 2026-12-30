@@ -33,7 +33,7 @@ func fixtureForecast() (weather.Forecast, []air.Forecast) {
 // fixtureAt is fixtureForecast with all of its times relative to now.
 func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 	var w weather.Forecast
-	w.Currently = weather.DataPoint{Time: float64(now.Unix()), Summary: "Light Snow", Pressure: 30.02, Visibility: 4}
+	w.Currently = weather.DataPoint{Time: float64(now.Unix()), Summary: "Light Snow", Pressure: 30.02, Visibility: ptr(4)}
 
 	for i := range 24 {
 		w.Hourly.Data = append(w.Hourly.Data, weather.DataPoint{
@@ -69,7 +69,7 @@ func fixtureAt(now time.Time) (weather.Forecast, []air.Forecast) {
 		})
 	}
 	w.Daily.Data[0].Pressure = 30.02
-	w.Daily.Data[0].Visibility = 4
+	w.Daily.Data[0].Visibility = ptr(4)
 
 	w.Alerts = []weather.Alert{{
 		Title:       "Winter Storm Warning",

@@ -253,8 +253,12 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 		if len(f.Daily.Data) != 1 || len(f.Hourly.Data) != 2 {
 			t.Fatalf("got %d days and %d hours, want 1 and 2", len(f.Daily.Data), len(f.Hourly.Data))
 		}
-		if today := f.Daily.Data[0]; math.Abs(today.Pressure-29.92) > 0.01 || math.Abs(today.Visibility-10) > 0.01 {
-			t.Errorf("pressure %.3f inHg, visibility %.3f miles; want 29.92 and 10", today.Pressure, today.Visibility)
+		if today := f.Daily.Data[0]; math.Abs(today.Pressure-29.92) > 0.01 || today.Visibility == nil || math.Abs(*today.Visibility-10) > 0.01 {
+			visibility := 0.0
+			if today.Visibility != nil {
+				visibility = *today.Visibility
+			}
+			t.Errorf("pressure %.3f inHg, visibility %.3f miles; want 29.92 and 10", today.Pressure, visibility)
 		}
 		if len(f.Alerts) != 1 || f.Alerts[0].Title != "Frost Advisory" || f.Alerts[0].Time == 0 || f.Alerts[0].Ends == 0 {
 			t.Errorf("alerts = %+v, want the frost advisory with onset and expiry", f.Alerts)
@@ -270,8 +274,8 @@ func TestGetNOAAWeatherForecast(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if today := f.Daily.Data[0]; today.Pressure != 0 || today.Visibility != 0 {
-			t.Errorf("pressure %.2f, visibility %.2f; want neither", today.Pressure, today.Visibility)
+		if today := f.Daily.Data[0]; today.Pressure != 0 || today.Visibility != nil {
+			t.Errorf("pressure %.2f, visibility %v; want neither", today.Pressure, today.Visibility)
 		}
 	})
 
