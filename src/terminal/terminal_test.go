@@ -31,3 +31,15 @@ func TestIsRejectsWhatIsNotATerminal(t *testing.T) {
 		}
 	}
 }
+
+// /dev/tty is the terminal the tests run in; CI usually has none.
+func TestIsAcceptsATerminal(t *testing.T) {
+	tty, err := os.Open("/dev/tty")
+	if err != nil {
+		t.Skip("no controlling terminal:", err)
+	}
+	defer tty.Close()
+	if !Is(tty) {
+		t.Error("/dev/tty does not read as a terminal")
+	}
+}

@@ -408,7 +408,7 @@ The objects are the same in every report. Key names carry their units, times are
 
 - **hour** (`now`, `hours`): `time`, `temp_f`, `feels_like_f`, `dewpoint_f`, `precip_pct`, `precip_type`, `humidity_pct`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`
 - **day** (`today`, `days`): `name`, `start`, `night`, `low_f`, `high_f` (null for a night period), `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`, `pressure_inhg`, `visibility_mi`, `sunrise`, `sunset`, `overnight`
-- **overnight**: the night after a day, or null for a night period: `name`, `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`. The day's own fields cover the daytime only, except `low_f`.
+- **overnight**: the night after a day, or null for a night period: `name`, `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`. The day's own fields cover the daytime only, except `low_f`. For a day and its overnight, `wind_mph` is the top of NOAA's range.
 - **observed**: `station`, `time`, or null when `now` is the forecast rather than a reading
 - **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `ends`, `description`
 - **air**: `date`, `pollutant`, `aqi` (null until AirNow publishes it), `category`
