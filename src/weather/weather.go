@@ -385,7 +385,7 @@ func convertNOAAPeriodToDataPoint(period NOAAPeriod) DataPoint {
 		dp.PrecipType = extractPrecipType(period.DetailedForecast)
 	}
 
-	dp.WindSpeed = parseFloat(period.WindSpeed) // "10 mph", or "10 to 15 mph" as 10
+	dp.WindSpeed = parseWindSpeed(period.WindSpeed)
 	dp.WindGust = parseWindGust(period.WindGust)
 	dp.WindBearing = parseWindDirection(period.WindDirection)
 
@@ -397,6 +397,15 @@ func convertNOAAPeriodToDataPoint(period NOAAPeriod) DataPoint {
 
 	dp.ApparentTemperature = calculateApparentTemperature(dp.Temperature, dp.Humidity, dp.WindSpeed)
 	return dp
+}
+
+// parseWindSpeed reads "10 mph", or the top of a range such as "10 to 15 mph". Only daily
+// periods have ranges, and the wind to plan a day around is the strongest one.
+func parseWindSpeed(speed string) float64 {
+	if _, top, ok := strings.Cut(speed, " to "); ok {
+		return parseFloat(top)
+	}
+	return parseFloat(speed)
 }
 
 // parseWindGust extracts wind gust speed from NOAA wind gust string.

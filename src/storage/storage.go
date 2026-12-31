@@ -9,6 +9,7 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/air"
 	"github.com/jeff-bruemmer/vaporwair/src/comfort"
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
+	"github.com/jeff-bruemmer/vaporwair/src/terminal"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"maps"
 	"os"
@@ -140,7 +141,7 @@ func Tilde(path string) string {
 // Capture takes a prompt and returns user-entered string. The prompt goes to stderr so it
 // never lands in a piped report, and with no terminal on stdin it returns "" without asking.
 func Capture(prompt string) string {
-	if info, err := os.Stdin.Stat(); err != nil || info.Mode()&os.ModeCharDevice == 0 {
+	if !terminal.Is(os.Stdin) {
 		return ""
 	}
 	reader := bufio.NewReader(os.Stdin)

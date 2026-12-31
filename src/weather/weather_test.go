@@ -431,8 +431,8 @@ func TestConvertNOAAPeriodToDataPoint(t *testing.T) {
 		t.Errorf("Expected temperature 70, got %f", dp.Temperature)
 	}
 
-	if dp.WindSpeed != 10 {
-		t.Errorf("Expected wind speed 10 (first number from range), got %f", dp.WindSpeed)
+	if dp.WindSpeed != 15 {
+		t.Errorf("Expected wind speed 15 (top of the range), got %f", dp.WindSpeed)
 	}
 
 	if dp.WindBearing != 45 {
@@ -460,15 +460,16 @@ func TestParseWindSpeed(t *testing.T) {
 		expected float64
 	}{
 		{"10 mph", 10.0},
-		{"10 to 15 mph", 10.0},
-		{"5 to 10 mph", 5.0},
+		{"10 to 15 mph", 15.0},
+		{"5 to 10 mph", 10.0},
+		{"", 0},
 		{"20 mph", 20.0},
 	}
 
 	for _, test := range tests {
-		result := parseFloat(test.input)
+		result := parseWindSpeed(test.input)
 		if result != test.expected {
-			t.Errorf("parseFloat(%q) = %f, expected %f", test.input, result, test.expected)
+			t.Errorf("parseWindSpeed(%q) = %f, expected %f", test.input, result, test.expected)
 		}
 	}
 }
