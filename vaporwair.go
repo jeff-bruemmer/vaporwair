@@ -12,6 +12,7 @@ import (
 	"github.com/jeff-bruemmer/vaporwair/src/geolocation"
 	"github.com/jeff-bruemmer/vaporwair/src/report"
 	"github.com/jeff-bruemmer/vaporwair/src/storage"
+	"github.com/jeff-bruemmer/vaporwair/src/terminal"
 	"github.com/jeff-bruemmer/vaporwair/src/weather"
 	"io"
 	"maps"
@@ -125,7 +126,7 @@ func fatal(err error) {
 // startSpinner shows an ASCII spinner and label on stderr until stopSpinner is called.
 // It draws nothing when stderr isn't a terminal, so piped or redirected output stays clean.
 func startSpinner(label string) {
-	if !report.IsTerminal(os.Stderr) {
+	if !terminal.Is(os.Stderr) {
 		return
 	}
 	done := make(chan struct{})

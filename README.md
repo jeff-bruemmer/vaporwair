@@ -120,7 +120,7 @@ $ vaporwair hourly -day=sat        # the next Saturday, or today if it is one
 
 ### Weekly weather (`vaporwair week`)
 
-A night period such as "Tonight" has no daytime high, so its High is `-`. Precip is the higher of the day's chance and the following night's; when a wetter night has a chance of 30% or more, Conditions describes it instead, as `Night: Heavy Rain`.
+A night period such as "Tonight" has no daytime high, so its High is `-`. Precip is the higher of the day's chance and the following night's; when a wetter night has a chance of 30% or more, Conditions describes it instead, as `Night: Heavy Rain`. Wind is the top of NOAA's range for the day, here and in the daily report: "12 to 20 mph" shows as 20.
 
 ```
 $ vaporwair week
@@ -129,8 +129,8 @@ Burlington 05401 | Tue Oct 6, 19:11 EDT
 == WEEK AHEAD ==================================================================
 Day           Low  High  Precip  Wind   Conditions
               F    F     %       mph
-Tonight       37   -     1       3 SW   Mostly Clear
-Wednesday     49   61    22      12 S   Slight Chance Rain Showers
+Tonight       37   -     1       9 SW   Mostly Clear
+Wednesday     49   61    22      20 S   Slight Chance Rain Showers
 Thursday      43   63    54      9 S    Chance Rain Showers
 Friday        41   58    18      6 W    Slight Chance Rain Showers
 Saturday      46   59    6       5 W    Mostly Sunny
@@ -150,7 +150,7 @@ Burlington 05401 | Tue Oct 6, 19:11 EDT
 Tonight
 Low:                   37F
 Precipitation Chance:  1%
-Wind:                  3 mph from SW
+Wind:                  9 mph from SW
 Pressure:              30.02 inHg
 Visibility:            10 miles
 Forecast:              Mostly clear, with a low around 37. Southwest wind 3
@@ -160,7 +160,7 @@ Wednesday
 High:                  61F
 Low:                   49F
 Rain Chance:           22%
-Wind:                  12 mph from S
+Wind:                  20 mph from S
 Forecast:              A slight chance of rain showers after 8am. Mostly
                        cloudy, with a high near 61. South wind 12 to 20 mph,
                        with gusts as high as 31 mph. Chance of precipitation
@@ -408,7 +408,7 @@ The objects are the same in every report. Key names carry their units, times are
 
 - **hour** (`now`, `hours`): `time`, `temp_f`, `feels_like_f`, `dewpoint_f`, `precip_pct`, `precip_type`, `humidity_pct`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`
 - **day** (`today`, `days`): `name`, `start`, `night`, `low_f`, `high_f` (null for a night period), `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`, `pressure_inhg`, `visibility_mi`, `sunrise`, `sunset`, `overnight`
-- **overnight**: the night after a day, or null for a night period: `name`, `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`. The day's own fields cover the daytime only, except `low_f`.
+- **overnight**: the night after a day, or null for a night period: `name`, `precip_pct`, `precip_type`, `wind_mph`, `gust_mph`, `wind_dir`, `conditions`, `forecast`. The day's own fields cover the daytime only, except `low_f`. For a day and its overnight, `wind_mph` is the top of NOAA's range.
 - **observed**: `station`, `time`, or null when `now` is the forecast rather than a reading
 - **alert** (`alerts`, which is `[]` when none are active and null when they could not be checked): `event`, `onset`, `ends`, `description`
 - **air**: `date`, `pollutant`, `aqi` (null until AirNow publishes it), `category`
@@ -471,6 +471,6 @@ rm -rf ~/.config/vaporwair ~/.cache/vaporwair
 
 ## License
 
-M.I.T.
+[MIT](LICENSE)
 
 Powered by [NOAA National Weather Service API](https://www.weather.gov/documentation/services-web-api) and [AirNow](https://airnow.gov/).

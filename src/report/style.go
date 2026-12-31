@@ -1,6 +1,10 @@
 package report
 
-import "os"
+import (
+	"os"
+
+	"github.com/jeff-bruemmer/vaporwair/src/terminal"
+)
 
 // ANSI styling. Output is black and white: bold is the only style, used for section titles.
 // Only apply to whole lines or to the last cell of a tabwriter row:
@@ -15,16 +19,7 @@ func DetectColor() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
-	return IsTerminal(os.Stdout)
-}
-
-// IsTerminal reports whether f is attached to a terminal rather than a pipe or file.
-func IsTerminal(f *os.File) bool {
-	info, err := f.Stat()
-	if err != nil {
-		return false
-	}
-	return info.Mode()&os.ModeCharDevice != 0
+	return terminal.Is(os.Stdout)
 }
 
 func (r *Renderer) style(code, s string) string {

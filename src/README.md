@@ -32,6 +32,10 @@ Reads and writes the config file and the forecast cache, in the XDG config and c
 
 Computes sunrise and sunset from coordinates and a date.
 
+## terminal
+
+Tells a terminal from a pipe, a file, or /dev/null, to decide whether to prompt or style output. Measures the terminal's width.
+
 ## weather
 
 Contains the data structures and utilities for retrieving weather forecasts from the NOAA National Weather Service API.
