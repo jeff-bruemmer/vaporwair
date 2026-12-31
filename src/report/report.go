@@ -5,8 +5,8 @@ import (
 	"os"
 	"strconv"
 	"strings"
-	"syscall"
-	"unsafe"
+
+	"github.com/jeff-bruemmer/vaporwair/src/terminal"
 )
 
 const (
@@ -31,25 +31,11 @@ const MaxReportWidth = 80
 // Format string for tabwriter label/value rows
 const formatString = "%s:\t%s\n" // e.g., "Currently: Mostly Cloudy"
 
-// winsize struct for terminal size detection
-type winsize struct {
-	Row    uint16
-	Col    uint16
-	Xpixel uint16
-	Ypixel uint16
-}
-
 // GetTerminalWidth detects the current terminal width. When stdout isn't a terminal
 // (output is piped), it uses $COLUMNS if set, else 80 columns.
 func GetTerminalWidth() int {
-	ws := &winsize{}
-	retCode, _, _ := syscall.Syscall(syscall.SYS_IOCTL,
-		uintptr(syscall.Stdout),
-		uintptr(syscall.TIOCGWINSZ),
-		uintptr(unsafe.Pointer(ws)))
-
-	if int(retCode) != -1 && ws.Col != 0 {
-		return int(ws.Col)
+	if cols, ok := terminal.Width(os.Stdout); ok && cols > 0 {
+		return cols
 	}
 	if cols, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && cols > 0 {
 		return cols

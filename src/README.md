@@ -34,7 +34,7 @@ Computes sunrise and sunset from coordinates and a date.
 
 ## terminal
 
-Tells a terminal from a pipe, a file, or /dev/null, to decide whether to prompt or style output.
+Tells a terminal from a pipe, a file, or /dev/null, to decide whether to prompt or style output. Measures the terminal's width.
 
 ## weather
 

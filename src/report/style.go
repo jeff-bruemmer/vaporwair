@@ -19,11 +19,8 @@ func DetectColor() bool {
 	if os.Getenv("NO_COLOR") != "" || os.Getenv("TERM") == "dumb" {
 		return false
 	}
-	return IsTerminal(os.Stdout)
+	return terminal.Is(os.Stdout)
 }
-
-// IsTerminal reports whether f is attached to a terminal rather than a pipe or file.
-func IsTerminal(f *os.File) bool { return terminal.Is(f) }
 
 func (r *Renderer) style(code, s string) string {
 	if !r.Color {
