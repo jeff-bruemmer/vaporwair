@@ -287,7 +287,7 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 		WindDir:      DegreesToCardinal(p.WindBearing),
 		DewpointF:    rounded(p.DewPoint, 0),
 		PressureInHg: reported(p.Pressure, 2),
-		VisibilityMi: reported(p.Visibility, 1),
+		VisibilityMi: rounded(p.Visibility, 1),
 	}
 	if high, ok := p.DayHigh(); ok {
 		d.High = rounded(&high, 0)
@@ -300,7 +300,8 @@ func newDay(f Formatter, p weather.DataPoint) Day {
 }
 
 // reported returns v rounded to places decimals, or nil for 0, which stands for "not
-// reported" in fields where 0 is not a useful reading.
+// reported" in fields where 0 is not a useful reading. Fields where zero is a real
+// reading (dewpoint, visibility) use pointers and rounded instead.
 func reported(v float64, places int) *float64 {
 	if v == 0 {
 		return nil

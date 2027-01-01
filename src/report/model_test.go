@@ -1,6 +1,7 @@
 package report
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -75,6 +76,35 @@ func TestModelNightDayMatchesJSON(t *testing.T) {
 	}
 	if days[1].HighF == nil || *days[1].HighF != 61 {
 		t.Errorf("JSON tomorrow high = %v, want 61", days[1].HighF)
+	}
+}
+
+// Zero is a real reading for dewpoint and visibility, not "not reported".
+func TestModelKeepsReportedZeroDewpointAndVisibility(t *testing.T) {
+	now := time.Now().Truncate(time.Hour)
+	w, a := fixtureForecast()
+	w.Daily.Data[0].DewPoint = ptr(0)
+	w.Daily.Data[0].Visibility = ptr(0)
+
+	m := Build(w, a, testRenderer(nil, now).Formatter)
+	if m.Today == nil || m.Today.DewpointF == nil || *m.Today.DewpointF != 0 {
+		t.Fatalf("today dewpoint = %+v, want 0", m.Today)
+	}
+	if m.Today.VisibilityMi == nil || *m.Today.VisibilityMi != 0 {
+		t.Fatalf("today visibility = %+v, want 0", m.Today)
+	}
+
+	days := DaysData(m)["days"].([]DayJSON)
+	if days[0].VisibilityMi == nil || *days[0].VisibilityMi != 0 {
+		t.Errorf("JSON visibility = %v, want 0", days[0].VisibilityMi)
+	}
+
+	out := captureAt(t, now, func(r *Renderer) { WeatherDaily(r, m) })
+	if !regexp.MustCompile(`Dewpoint:\s+0F`).MatchString(out) {
+		t.Errorf("daily report hides 0 dewpoint:\n%s", out)
+	}
+	if !regexp.MustCompile(`Visibility:\s+0 miles`).MatchString(out) {
+		t.Errorf("daily report hides 0 visibility:\n%s", out)
 	}
 }
 

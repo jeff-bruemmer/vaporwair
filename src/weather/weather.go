@@ -32,10 +32,10 @@ type DataPoint struct {
 	DewPoint            *float64 `json:"dewPoint,omitempty"`  // nil when not reported; 0F is a real reading
 	WindSpeed           float64  `json:"windSpeed"`
 	WindGust            float64  `json:"windGust"`
-	WindBearing         float64  `json:"windBearing"` // Degrees (0-360)
-	Humidity            float64  `json:"humidity"`    // 0.0 to 1.0
-	Pressure            float64  `json:"pressure"`    // Inches of mercury
-	Visibility          float64  `json:"visibility"`  // Miles
+	WindBearing         float64  `json:"windBearing"`          // Degrees (0-360)
+	Humidity            float64  `json:"humidity"`             // 0.0 to 1.0
+	Pressure            float64  `json:"pressure"`             // Inches of mercury
+	Visibility          *float64 `json:"visibility,omitempty"` // Miles; nil when not reported, 0 is dense fog
 	DetailedForecast    string   `json:"detailedForecast"`
 	// Night marks an overnight daily period (NOAA's isDaytime is false). It has no daytime high.
 	Night bool `json:"night,omitempty"`
@@ -652,7 +652,8 @@ func GetNOAAWeatherForecast(c geolocation.Coordinates, now time.Time) (Forecast,
 			today.Pressure = *v * inHgPerPa
 		}
 		if v := observation.Visibility.Value; v != nil {
-			today.Visibility = *v * milesPerMeter
+			visibility := *v * milesPerMeter
+			today.Visibility = &visibility
 		}
 	}
 
